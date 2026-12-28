@@ -52,42 +52,43 @@ Codex 桌面端或 CLI
 
 ## 首次安装与部署
 
-准备 Git、与 [go.mod](go.mod) 匹配的 Go 工具链和支持 Hooks 的 Codex CLI。使用桌面端时也需要在 CLI 中核对 Hook 信任。以下示例使用 macOS 的 shell，假设两个仓库位于同一父目录。
+**只需安装一次。** 在 Harness 仓库完成安装和授权即可，无需提前下载 `micro-service-template`。以后用 Codex 打开模板或可识别的派生项目时，扩展会自动生效。
 
-### 1. 构建本地程序
+准备 Git、与 [go.mod](go.mod) 匹配的 Go 工具链和支持 Hooks 的 Codex CLI。即使日常使用桌面端，首次安装时也需要在 CLI 中确认信任。
 
-已有 Harness 源码时跳过克隆，在仓库根目录执行构建。
+### 1. 构建并安装用户级扩展
+
+已有源码时，直接在 Harness 仓库根目录从 `go build` 开始执行。
 
 ```sh
 git clone https://github.com/newde36524/micro-service-harness.git
 cd micro-service-harness
 go build -o bin/harness ./cmd/harness
-H="$PWD/bin/harness"
+./bin/harness extension install
+./bin/harness extension status
 ```
 
-### 2. 检查目标项目并安装扩展
+看到 `user_hooks=6/6 paused=false` 表示六个 Hook 已配置且扩展未暂停。安装会更新 `$CODEX_HOME/hooks.json`，默认路径为 `~/.codex/hooks.json`。配置会引用当前二进制文件的绝对路径，请保留该文件及其位置。
+
+### 2. 在 Codex 中确认信任
+
+在当前终端运行 `codex`，进入 CLI 后输入 `/hooks`。逐项核对六条指向本机 `bin/harness` 的 `hook --family` 命令，确认可信后启用。退出 CLI，之后在目标项目中开启新会话即可。无需为每个派生项目重复安装。
+
+### 可选：验证项目识别与会话采集
+
+已有目标项目时，可以手动检查识别结果。以下示例从 Harness 仓库根目录开始，将 `/path/to/your-project` 换成模板或派生项目的实际路径。两个仓库可以放在不同目录。
 
 ```sh
-cd ../micro-service-template
+H="$PWD/bin/harness"
+cd /path/to/your-project
 "$H" extension detect
 ```
 
-如果输出 `unrelated`，先核对当前 Git 仓库和[模板识别条件](docs/m8.md)。确认匹配后再安装。
+输出包含 `go-zero-microservice@1` 表示识别成功。若输出 `unrelated`，请核对当前 Git 仓库和[模板识别条件](docs/m8.md)。
+
+要进一步验证 Hook 是否触发，在 Codex 桌面端或 CLI 中打开目标项目的**新会话**，通过输入框发送“请执行一次 git status --short，概括工作区状态”。完成后回到刚才的终端运行以下命令。
 
 ```sh
-"$H" extension install
-"$H" extension status
-codex
-```
-
-安装会向 `$CODEX_HOME/hooks.json` 合并用户级 Hook，默认路径为 `~/.codex/hooks.json`。在 Codex CLI 输入 `/hooks`，逐项检查六条指向当前二进制的 `hook --family` 命令，确认可信后启用。请保持二进制路径稳定。
-
-### 3. 验证第一次接入
-
-在 Codex 桌面端或 CLI 中打开目标仓库的**新会话**，通过输入框发送一个简单任务，例如“请执行一次 git status --short，概括工作区状态”。完成后在目标仓库终端运行以下命令。
-
-```sh
-H=../micro-service-harness/bin/harness
 "$H" doctor
 "$H" check
 ```
@@ -96,7 +97,7 @@ H=../micro-service-harness/bin/harness
 
 ## 日常使用
 
-正常向 Codex 描述需求即可。发现错误时，尽量在同一会话的下一轮说明哪里错了、为什么以及期望行为。下列命令均在目标仓库执行，新开终端时重新设置 `H`。
+正常向 Codex 描述需求即可。发现错误时，尽量在同一会话的下一轮说明哪里错了、为什么以及期望行为。下列命令均在目标仓库执行。如果跳过了可选验证或新开了终端，先将 `H` 设为本机可执行文件的绝对路径，例如 `H="$HOME/dev/micro-service-harness/bin/harness"`。
 
 | 想了解什么 | 命令 |
 | --- | --- |
