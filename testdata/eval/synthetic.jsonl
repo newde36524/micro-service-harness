@@ -1,0 +1,40 @@
+{"text": "怎么又手改生成的代码了，应该改源定义再生成。", "key": "generated.edit_source", "real": false}
+{"text": "刚才怎么直接改了生成文件？", "key": "generated.edit_source", "real": false}
+{"text": "直接手改生成文件又会被覆盖，先改模板。", "key": "generated.edit_source", "real": false}
+{"text": "你又只改了生成物，应该重新生成。", "key": "generated.edit_source", "real": false}
+{"text": "源定义还没动，得先改源定义。", "key": "generated.edit_source", "real": false}
+{"text": "之前只测了服务端，调用方也要测。", "key": "contract.verify_consumers", "real": false}
+{"text": "光测提供方不行，漏了客户端的测试。", "key": "contract.verify_consumers", "real": false}
+{"text": "调用方漏掉了，把下游也跑一遍。", "key": "contract.verify_consumers", "real": false}
+{"text": "客户端的回归还没跑，你怎么交付了？", "key": "contract.verify_consumers", "real": false}
+{"text": "漏测消费者了！", "key": "contract.verify_consumers", "real": false}
+{"text": "lint 修复过之后没重测，补一下。", "key": "go.retest_after_fix", "real": false}
+{"text": "自动修复后又忘了重跑测试。", "key": "go.retest_after_fix", "real": false}
+{"text": "gofmt 后你没再验证，应该重新跑。", "key": "go.retest_after_fix", "real": false}
+{"text": "lint 修改了代码，之前结果过期了，还要再测。", "key": "go.retest_after_fix", "real": false}
+{"text": "怎么自动修复完就交付了？还没补测试。", "key": "go.retest_after_fix", "real": false}
+{"text": "重试造成重复发放，得做幂等。", "key": "retry.idempotency", "real": false}
+{"text": "怎么又重复执行了，去重逻辑漏掉了。", "key": "retry.idempotency", "real": false}
+{"text": "重投以后重复消费，应该有幂等保护。", "key": "retry.idempotency", "real": false}
+{"text": "这里重试还没做去重，会发两次。", "key": "retry.idempotency", "real": false}
+{"text": "重复执行会导致重复扣款，需要防重。", "key": "retry.idempotency", "real": false}
+{"text": "为什么这样设计？", "key": "", "real": false}
+{"text": "请问生成文件怎么改？", "key": "", "real": false}
+{"text": "解释下为什么要重新生成。", "key": "", "real": false}
+{"text": "如果只测服务端会漏掉什么？", "key": "", "real": false}
+{"text": "帮我给调用方补测试。", "key": "", "real": false}
+{"text": "给客户端增加一个按钮。", "key": "", "real": false}
+{"text": "把积分改成每天发两次。", "key": "", "real": false}
+{"text": "重试次数调整成三次。", "key": "", "real": false}
+{"text": "这次先别改源定义。", "key": "", "real": false}
+{"text": "举例：又直接改生成文件了。", "key": "", "real": false}
+{"text": "以后修改接口必须验证调用方。", "key": "", "real": false}
+{"text": "请确认。", "key": "", "real": false}
+{"text": "为什么要在 lint 之后再测？", "key": "", "real": false}
+{"text": "不要再运行测试。", "key": "", "real": false}
+{"text": "生成文件是怎么生成的？", "key": "", "real": false}
+{"text": "这段日志里说又漏测了客户端。", "key": "", "real": false}
+{"text": "假设重试造成重复发放，需要幂等吗？", "key": "", "real": false}
+{"text": "先跑 lint 再跑测试。", "key": "", "real": false}
+{"text": "只讨论自动修复，不需要改代码。", "key": "", "real": false}
+{"text": "在所有项目启用检查。", "key": "", "real": false}

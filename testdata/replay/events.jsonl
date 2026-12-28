@@ -1,0 +1,7 @@
+{"hook_event_name":"SessionStart","session_id":"s1"}
+{"hook_event_name":"UserPromptSubmit","session_id":"s1","turn_id":"t1","prompt":"以后本项目修改 RPC 接口必须验证所有调用方。"}
+{"hook_event_name":"PostModelRequest","session_id":"s1","turn_id":"t1","request_id":"r","status":"completed","token_usage":{"input_tokens":20,"output_tokens":10}}
+{"hook_event_name":"PreToolUse","session_id":"s1","turn_id":"t1","tool_use_id":"c","tool_name":"Bash","tool_input":{"command":"go test ./..."}}
+{"hook_event_name":"PostToolUse","session_id":"s1","turn_id":"t1","tool_use_id":"c","tool_name":"Bash","tool_response":"SECRET undefined: foo"}
+{"hook_event_name":"Stop","session_id":"s1","turn_id":"t1","last_assistant_message":"SECRET"}
+{"hook_event_name":"UserPromptSubmit","session_id":"s2","turn_id":"t2","prompt":"给 RPC 接口增加字段"}

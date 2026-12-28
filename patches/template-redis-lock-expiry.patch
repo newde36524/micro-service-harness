@@ -1,0 +1,10 @@
+--- a/common/lock/redislock.go
++++ b/common/lock/redislock.go
+@@ -25,6 +25,7 @@
+ 	for _, opt := range opts {
+ 		opt(result)
+ 	}
++	result.raw.SetExpire(int(result.ExpireSecond))
+ 	return result
+ }
+ 

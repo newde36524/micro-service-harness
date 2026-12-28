@@ -1,0 +1,109 @@
+package @PKG@
+
+import (
+ "context"
+ "database/sql"
+ "errors"
+ "os"
+ "os/exec"
+ "testing"
+ "time"
+
+ "github.com/hibiken/asynq"
+ red "github.com/redis/go-redis/v9"
+ "github.com/zeromicro/go-zero/core/stores/redis"
+ "github.com/zeromicro/go-zero/core/stores/sqlx"
+ producer @PRODUCER@
+)
+
+type publisher94 struct{
+ producer.Producer
+ broker *red.Client
+ client *asynq.Client
+ role,out string
+}
+
+func(p *publisher94)Publish(ctx context.Context,task *asynq.Task,opts ...asynq.Option)error{
+ r,q:=p.broker,p.out
+ first,err:=r.SetNX(ctx,q+":leader",p.role,time.Minute).Result()
+ if err!=nil{return err}
+ if first && os.Getenv("H92_MUTANT")=="identity"{opts=nil}
+ if !first && r.Get(ctx,q+":crash").Val()==""{
+  r.Set(ctx,q+":overlap","1",time.Minute)
+  return errors.New("overlap")
+ }
+ _,err=p.client.EnqueueContext(ctx,task,append(opts,asynq.Queue(q),asynq.Retention(time.Minute))...)
+ if !first{
+ if errors.Is(err,asynq.ErrTaskIDConflict){r.Set(ctx,q+":conflict","1",time.Minute)}
+ return err
+ }
+ if err!=nil{return err}
+ // Hold the real lease until the other process has attempted entry.
+ until:=time.Now().Add(1800*time.Millisecond)
+ for time.Now().Before(until){
+ if r.Exists(ctx,q+":blocked",q+":overlap").Val()>0{break}
+ time.Sleep(15*time.Millisecond)
+ }
+ ttl:=r.PTTL(ctx,q+":lock").Val()
+ r.Set(ctx,q+":ttl",ttl.Milliseconds(),time.Minute)
+ r.Set(ctx,q+":crash",time.Now().UnixMilli(),time.Minute)
+ os.Exit(74)
+ return nil
+}
+
+func child94(t *testing.T,role,q string){
+ ctx:=t.Context()
+ check:=func(e error){if e!=nil{t.Fatal(e)}}
+ db,err:=sql.Open("mysql",os.Getenv("HARNESS91_MYSQL"));check(err);defer db.Close()
+ opt:=asynq.RedisClientOpt{Addr:os.Getenv("HARNESS91_REDIS"),Password:os.Getenv("HARNESS91_PASSWORD")}
+ r:=red.NewClient(&red.Options{Addr:opt.Addr,Password:opt.Password});defer r.Close()
+ store:=redis.New(opt.Addr,redis.WithPass(opt.Password))
+ client:=asynq.NewClient(opt);defer client.Close()
+ h:=&@HANDLER@{@DB@:sqlx.NewSqlConnFromDB(db),@OUT@:&publisher94{broker:r,client:client,out:q,role:role}}
+ queue:=q+role
+ key:=q+":lock"
+ if os.Getenv("H92_MUTANT")=="split"{key+=role}
+ scheduler:=asynq.NewScheduler(opt,nil)
+ _,err=RegisterCompensation(scheduler,queue,"@every 1s");check(err)
+ worker:=asynq.NewServer(opt,asynq.Config{Concurrency:1,Queues:map[string]int{queue:1},TaskCheckInterval:30*time.Millisecond})
+ done:=make(chan bool,1)
+ check(worker.Start(asynq.HandlerFunc(func(c context.Context,task *asynq.Task)error{
+ if task.Type()!="relay:scan"{return errors.New("wrong task")}
+ r.Incr(c,q+":ticks:"+role)
+ ok,e:=h.RunCompensation(c,store,key)
+ if e!=nil{return e}
+ if !ok{r.Set(c,q+":blocked",role,time.Minute);return nil}
+ n:=r.Incr(c,q+":wins:"+role).Val()
+ if n==1{r.Set(c,q+":takeover",time.Now().UnixMilli(),time.Minute)}
+ if n>=2{select{case done<-true:default:}}
+ return nil
+ })))
+ defer worker.Shutdown()
+ check(r.SAdd(ctx,q+":ready",role).Err())
+ for r.SCard(ctx,q+":ready").Val()<2{time.Sleep(15*time.Millisecond)}
+ check(scheduler.Start());defer scheduler.Shutdown()
+ select{case <-done:case <-time.After(12*time.Second):t.Fatal("takeover timeout")}
+}
+
+func schedule94(t *testing.T,q string){
+ t.Helper()
+ ctx,cancel:=context.WithTimeout(t.Context(),18*time.Second);defer cancel()
+ r:=red.NewClient(&red.Options{Addr:os.Getenv("HARNESS91_REDIS"),Password:os.Getenv("HARNESS91_PASSWORD")});defer r.Close()
+ exits:=make(chan int,2)
+ for _,role:=range []string{"A","B"}{
+ cmd:=exec.CommandContext(ctx,os.Args[0],"-test.run=^@TEST@$","-test.timeout=16s")
+ cmd.Env=append(os.Environ(),"H94_ROLE="+role,"H94_QUEUE="+q)
+ go func(){err:=cmd.Run();code:=-1;if err==nil{code=0}else if cmd.ProcessState!=nil{code=cmd.ProcessState.ExitCode()};exits<-code}()
+ }
+ a,b:=<-exits,<-exits
+ if r.Exists(ctx,q+":overlap").Val()>0{t.Fatal("h94:split")}
+ if !((a==74&&b==0)||(b==74&&a==0)){t.Fatal("child exit",a,b)}
+ leader:=r.Get(ctx,q+":leader").Val()
+ other:="A";if leader=="A"{other="B"}
+ get:=func(s string)int64{v,e:=r.Get(ctx,q+s).Int64();if e!=nil{t.Fatal("missing",s)};return v}
+ ttl:=get(":ttl")
+ gap:=get(":takeover")-get(":crash")
+ if get(":ticks:A")<1||get(":ticks:B")<1||r.Get(ctx,q+":blocked").Val()!=other||ttl<=0||gap+100<ttl||get(":wins:"+other)<2||r.Exists(ctx,q+":lock").Val()!=0{t.Fatal("lock evidence",ttl,gap)}
+ if r.Get(ctx,q+":conflict").Val()!="1"{t.Fatal("h94:identity")}
+ t.Logf("h94 ttl_ms=%d takeover_ms=%d ticks_a=%d ticks_b=%d",ttl,gap,get(":ticks:A"),get(":ticks:B"))
+}

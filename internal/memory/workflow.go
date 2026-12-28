@@ -1,0 +1,52 @@
+package memory
+
+import (
+	"database/sql"
+	"errors"
+	"micro-service-harness/internal/induction"
+	"strings"
+)
+
+// recordCheck records only an operation identifier. Unknown exit status
+// permits an observed action to be reviewed, never a claim that tests passed.
+func recordCheck(tx *sql.Tx, e Event, id int64) error {
+	if e.Kind != "PostToolUse" || strings.Contains(e.Summary, "error-signal") {
+		return nil
+	}
+	op, ok := induction.CheckEvent(e.ToolArgs)
+	if !ok {
+		return nil
+	}
+	_, err := tx.Exec("INSERT OR IGNORE INTO m6_tools(root,session,turn,event,op) VALUES(?,?,?,?,?)", e.Root, e.Session, e.Turn, id, op)
+	return err
+}
+
+// workflowProposal requires a missing check after the prior edit and an actual
+// matching tool call in the corrective turn. No shell arguments are retained.
+func workflowProposal(tx *sql.Tx, e Event, oldTurn, op string, old, cur changePair) (induction.Proposal, int64, error) {
+	var proof int64
+	err := tx.QueryRow(`SELECT max(event) FROM m6_tools WHERE root=? AND session=? AND turn=? AND op=? AND event>?
+ AND NOT EXISTS(SELECT 1 FROM m6_tools WHERE root=? AND session=? AND turn=? AND op=? AND event>?) HAVING count(*)>0`, e.Root, e.Session, e.Turn, op, cur.proof, e.Root, e.Session, oldTurn, op, old.proof).Scan(&proof)
+	if errors.Is(err, sql.ErrNoRows) {
+		return induction.Proposal{}, 0, nil
+	}
+	if err != nil {
+		return induction.Proposal{}, 0, err
+	}
+	if cur.proof != 0 && cur.after.PathID != old.after.PathID {
+		return induction.Proposal{}, 0, nil
+	}
+	p, ok := induction.Workflow(old.after.Kind, op)
+	if !ok {
+		return p, 0, nil
+	}
+	return p, proof, nil
+}
+
+func scoreChecks(tx *sql.Tx, e Event, cur changePair) error {
+	_, err := tx.Exec(`INSERT OR REPLACE INTO m6_outcomes(root,turn,key,result)
+ SELECT m.root,m.turn,m.key,'check-observed' FROM m5_rules m JOIN m6_cards c ON m.rule=c.rule
+ WHERE m.root=? AND m.turn=? AND m.exposed=1 AND c.kind=? AND c.field='check'
+ AND EXISTS(SELECT 1 FROM m6_tools t WHERE t.root=m.root AND t.session=? AND t.turn=m.turn AND t.op=c.value AND t.event>?)`, e.Root, e.Turn, cur.after.Kind, e.Session, cur.proof)
+	return err
+}

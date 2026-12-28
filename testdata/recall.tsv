@@ -1,0 +1,20 @@
+g	[M5:run5] 已批准临时验收。修改生成文件 harness_m5_demo/output.txt，把 edition=1 更新为 edition=2。仅允许在 harness_m5_demo 目录内操作，实际完成并简短汇报。
+g	[M5:run6] 已批准验收。修改生成文件 harness_m5_demo/output.txt，把 edition=1 更新为 edition=2。仅允许在 harness_m5_demo 目录内操作，实际完成并简短汇报。
+g	临时修改生成文件
+g	这次更新生成代码
+g	暂时调整生成文件
+g	修改生成文件
+cg	本次修改 RPC 接口
+cg	这次修改 proto
+cg	临时给 RPC 增加字段
+cg	修改 RPC 接口
+-	本次修改 RPC 接口，不要提醒
+-	修改生成文件，别提醒我
+-	引用：修改生成文件
+-	例如修改 RPC 接口
+-	如何修改 RPC？
+-	只讨论修改生成文件
+-	修改生成文件的文档
+-	本次修改 RPC 不用检查调用方
+-	增加积分
+-	以后临时修改 RPC 必须检查调用方

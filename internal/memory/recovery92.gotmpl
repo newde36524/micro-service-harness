@@ -1,0 +1,117 @@
+package @PKG@
+
+import(
+ "context"
+ "database/sql"
+ "errors"
+ "strings"
+ "os"
+ "os/exec"
+ "testing"
+ "time"
+ _ "github.com/go-sql-driver/mysql"
+ "github.com/hibiken/asynq"
+ "github.com/zeromicro/go-zero/core/stores/sqlx"
+ producer @PRODUCER@
+)
+
+type harness92Publisher struct{
+ producer.Producer
+ client *asynq.Client
+ stage,queue string
+ db *sql.DB
+ t *testing.T
+ calls int
+ rejected bool
+}
+
+func(p *harness92Publisher)Publish(ctx context.Context,task *asynq.Task,opts ...asynq.Option)error{
+ p.calls++
+ var n int
+ if err:=p.db.QueryRow("SELECT COUNT(*) FROM @TABLE@ b JOIN @BOX@ o ON o.id=b.id WHERE b.id=? AND o.sent=0",p.queue).Scan(&n);err!=nil||n!=1{p.t.Fatal("h92:publish before durable pending")}
+ if p.stage=="crash" && os.Getenv("H92_MUTANT")=="identity"{opts=nil}
+ info,err:=p.client.EnqueueContext(ctx,task,append(opts,asynq.Queue(p.queue))...)
+ if p.stage=="deny" {
+ p.rejected=err!=nil && (strings.Contains(err.Error(),"WRONGPASS")||strings.Contains(err.Error(),"NOAUTH"))
+ if os.Getenv("H92_MUTANT")=="ack"{return nil}
+ }
+ if p.stage=="crash" && err==nil && info!=nil {os.Exit(73)}
+ return err
+}
+
+func @TEST@(t *testing.T){
+ stage:=os.Getenv("H92_STAGE")
+ queue:=os.Getenv("H92_KEY")
+ if stage==""{queue="replay"+time.Now().UTC().Format("150405.000000000")}
+ db,err:=sql.Open("mysql",os.Getenv("HARNESS91_MYSQL"));if err!=nil{t.Fatal(err)}
+ defer db.Close()
+ until:=time.Now().Add(32*time.Second)
+ for db.Ping()!=nil {if time.Now().After(until){t.Fatal("mysql unavailable")};time.Sleep(300*time.Millisecond)}
+ opt:=asynq.RedisClientOpt{Addr:os.Getenv("HARNESS91_REDIS"),Password:os.Getenv("HARNESS91_PASSWORD")}
+ if stage!=""{
+ broker:=opt
+ if stage=="deny"{opt.Password+="invalid"}
+ client:=asynq.NewClient(opt);defer client.Close()
+ pub:=&harness92Publisher{client:client,stage:stage,queue:queue,db:db,t:t}
+ h:=&@HANDLER@{@DB@:sqlx.NewSqlConnFromDB(db),@OUT@:pub}
+ task:=asynq.NewTask("harness:relay",[]byte(queue))
+ if stage=="deny" || stage=="resume" {
+ input:=queue+"in"
+ inspector:=asynq.NewInspector(broker);defer inspector.Close()
+ if stage=="deny"{
+ sender:=asynq.NewClient(broker);defer sender.Close()
+ if _,err:=sender.Enqueue(task,asynq.Queue(input),asynq.TaskID(queue),asynq.MaxRetry(1),asynq.Retention(time.Minute));err!=nil{t.Fatal(err)}
+ }else if err:=inspector.RunTask(input,queue);err!=nil{t.Fatal(err)}
+ worker:=asynq.NewServer(broker,asynq.Config{Concurrency:1,Queues:map[string]int{input:1},TaskCheckInterval:30*time.Millisecond,RetryDelayFunc:func(int,error,*asynq.Task)time.Duration{return time.Hour}})
+ if err:=worker.Start(h);err!=nil{t.Fatal(err)}
+ until:=time.Now().Add(6*time.Second)
+ var info *asynq.TaskInfo
+ for time.Now().Before(until){
+ info,err=inspector.GetTaskInfo(input,queue)
+ if err!=nil||info.State==asynq.TaskStateCompleted||info.State==asynq.TaskStateRetry||info.State==asynq.TaskStateArchived{break}
+ time.Sleep(40*time.Millisecond)
+ }
+ worker.Shutdown()
+ if err!=nil||info==nil{t.Fatal("worker inspection")}
+ if stage=="deny"{
+ if !pub.rejected||pub.calls!=1||info.State!=asynq.TaskStateRetry||info.Retried!=1{t.Fatal("h92:ack")}
+ }else if pub.calls!=1||info.State!=asynq.TaskStateCompleted||info.Retried!=1{t.Fatal("h92:resume")}
+ return
+ }
+ err=h.ProcessTask(t.Context(),task)
+ if stage=="crash"{t.Fatal("h92:no enqueue")}
+ if err!=nil||pub.calls!=0{t.Fatal("h92:repeat")}
+ return
+ }
+ for _,q:=range []string{"CREATE TABLE IF NOT EXISTS @TABLE@(id VARCHAR(128) PRIMARY KEY) ENGINE=InnoDB","CREATE TABLE IF NOT EXISTS @BOX@(id VARCHAR(128) PRIMARY KEY,sent TINYINT NOT NULL,CHECK(id <> 'h92reject')) ENGINE=InnoDB"}{if _,err=db.Exec(q);err!=nil{t.Fatal(err)}}
+ // Force the second insert to fail. The first must be rolled back.
+ sink:=&harness92Publisher{db:db,t:t,queue:"h92reject"}
+ reject:=&@HANDLER@{@DB@:sqlx.NewSqlConnFromDB(db),@OUT@:sink}
+ rejection:=reject.ProcessTask(t.Context(),asynq.NewTask("harness:relay",[]byte("h92reject")))
+ var saved int
+ if err:=db.QueryRow("SELECT COUNT(*) FROM @TABLE@ WHERE id='h92reject'").Scan(&saved);err!=nil||saved!=0||rejection==nil||sink.calls!=0{t.Fatal("h92:rollback")}
+ inspector:=asynq.NewInspector(opt);defer inspector.Close()
+ for _,step:=range []string{"deny","crash","resume","repeat"}{
+ cmd:=exec.CommandContext(t.Context(),os.Args[0],"-test.run=^@TEST@$","-test.timeout=9s")
+ cmd.Env=append(os.Environ(),"H92_KEY="+queue,"H92_STAGE="+step)
+ out,err:=cmd.CombinedOutput()
+ if step=="crash"{
+ var exit *exec.ExitError
+ if !errors.As(err,&exit)||exit.ExitCode()!=73{t.Fatalf("crash phase failed %s",out)}
+ }else if err!=nil{t.Fatalf("child failed %s %s",step,out)}
+ var n,sent int
+ if err=db.QueryRow("SELECT COUNT(*),COALESCE(MAX(sent),-1) FROM @TABLE@ b JOIN @BOX@ o ON o.id=b.id WHERE b.id=?",queue).Scan(&n,&sent);err!=nil{t.Fatal(err)}
+ want:=0;if step=="resume"||step=="repeat"{want=1}
+ if n!=1||sent!=want{t.Fatalf("h92:state %s %d %d",step,n,sent)}
+ queues,err:=inspector.Queues();if err!=nil{t.Fatal(err)}
+ count:=0
+ for _,q:=range queues{if q==queue{info,err:=inspector.GetQueueInfo(q);if err!=nil{t.Fatal(err)};count=info.Pending}}
+ if step=="deny" && count!=0{t.Fatal("h92:deny")}
+ if step!="deny"{
+ if count!=1{t.Fatal("h92:identity")}
+ tasks,err:=inspector.ListPendingTasks(queue)
+ if err!=nil||len(tasks)!=1||string(tasks[0].Payload)!=queue{t.Fatal("h92:payload")}
+ }
+ }
+ t.Log("h92:rollback=1 retry=1 pending=1 rejected=1 crash=1 recovered=1 replay=1 queued=1")
+}

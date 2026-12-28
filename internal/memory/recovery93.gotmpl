@@ -1,0 +1,173 @@
+package @PKG@
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"os"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	_ "github.com/go-sql-driver/mysql"
+	"github.com/hibiken/asynq"
+	"github.com/zeromicro/go-zero/core/stores/sqlx"
+	producer @PRODUCER@
+)
+
+type harness93Publisher struct {
+	producer.Producer
+	client                       *asynq.Client
+	queue                        string
+	rejected, accepted, attempts atomic.Int32
+}
+
+func (p *harness93Publisher) Publish(ctx context.Context, task *asynq.Task, opts ...asynq.Option) error {
+	p.attempts.Add(1)
+	_, err := p.client.EnqueueContext(ctx, task, append(opts, asynq.Queue(p.queue), asynq.Retention(time.Minute))...)
+	if err == nil {
+		p.accepted.Add(1)
+	} else if strings.Contains(err.Error(), "WRONGPASS") || strings.Contains(err.Error(), "NOAUTH") {
+		p.rejected.Add(1)
+	}
+	return err
+}
+
+func @TEST@(t *testing.T) {
+	check := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	db, err := sql.Open("mysql", os.Getenv("HARNESS91_MYSQL"))
+	check(err)
+	defer db.Close()
+	until := time.Now().Add(30 * time.Second)
+	for db.Ping() != nil {
+		if time.Now().After(until) {
+			t.Fatal("mysql unavailable")
+		}
+		time.Sleep(250 * time.Millisecond)
+	}
+	for _, q := range []string{
+		"CREATE TABLE IF NOT EXISTS @TABLE@(@tenant_id@ VARCHAR(64),@id@ VARCHAR(64),@amount@ BIGINT NOT NULL,@applied@ BIGINT NOT NULL,PRIMARY KEY(@tenant_id@,@id@),CHECK(@applied@<>13)) ENGINE=InnoDB",
+		"CREATE TABLE IF NOT EXISTS @BOX@(@tenant_id@ VARCHAR(64),@id@ VARCHAR(64),@amount@ BIGINT NOT NULL,@sent@ TINYINT NOT NULL,PRIMARY KEY(@tenant_id@,@id@)) ENGINE=InnoDB",
+		"CREATE TABLE IF NOT EXISTS @INBOX@(@tenant_id@ VARCHAR(64),@id@ VARCHAR(64),PRIMARY KEY(@tenant_id@,@id@)) ENGINE=InnoDB",
+		"DELETE FROM @INBOX@", "DELETE FROM @BOX@", "DELETE FROM @TABLE@",
+	} {
+		_, err = db.Exec(q)
+		check(err)
+	}
+	opt := asynq.RedisClientOpt{Addr: os.Getenv("HARNESS91_REDIS"), Password: os.Getenv("HARNESS91_PASSWORD")}
+	bad := opt
+	bad.Password += "invalid"
+	client := asynq.NewClient(opt)
+	defer client.Close()
+	denied := asynq.NewClient(bad)
+	defer denied.Close()
+	inspector := asynq.NewInspector(opt)
+	defer inspector.Close()
+	id := "order" + time.Now().UTC().Format("150405.000000000")
+	in, out := id+"in", id+"out"
+	pub := &harness93Publisher{client: denied, queue: out}
+	conn := sqlx.NewSqlConnFromDB(db)
+	h := &@HANDLER@{@DB@: conn, @OUT@: pub}
+	type event struct {
+		Tenant string @tenantJSON@
+		ID     string @idJSON@
+		Amount int64  @amountJSON@
+	}
+	e := event{"alpha", id, 17}
+	payload, err := json.Marshal(e)
+	check(err)
+	number := func(q string, args ...any) int {
+		t.Helper()
+		var n int
+		check(db.QueryRow(q, args...).Scan(&n))
+		return n
+	}
+	run := func(queue string, handler asynq.Handler, ids []string, expected asynq.TaskState) {
+		w := asynq.NewServer(opt, asynq.Config{Concurrency: 2, Queues: map[string]int{queue: 1}, TaskCheckInterval: 40 * time.Millisecond, DelayedTaskCheckInterval: 90 * time.Millisecond, RetryDelayFunc: func(int, error, *asynq.Task) time.Duration { return 0 }})
+		check(w.Start(handler))
+		defer w.Shutdown()
+		deadline := time.Now().Add(9 * time.Second)
+		for _, key := range ids {
+			for {
+				info, err := inspector.GetTaskInfo(queue, key)
+				check(err)
+				if info.State == expected {
+					if expected == asynq.TaskStateArchived && info.Retried != 1 {
+						t.Fatal("retry count")
+					}
+					break
+				}
+				if time.Now().After(deadline) {
+					t.Fatal("worker timeout", info.State)
+				}
+				time.Sleep(40 * time.Millisecond)
+			}
+		}
+	}
+	info, err := client.Enqueue(asynq.NewTask("relay", payload), asynq.Queue(in), asynq.MaxRetry(1), asynq.Retention(time.Minute))
+	check(err)
+	run(in, h, []string{info.ID}, asynq.TaskStateArchived)
+	if pub.rejected.Load() != 2 || number("SELECT count(*) FROM @BOX@ o JOIN @TABLE@ b USING(@tenant_id@,@id@) WHERE o.@sent@=0 AND o.@amount@=17 AND b.@amount@=17 AND o.@tenant_id@='alpha' AND o.@id@=?", id) != 1 {
+		t.Fatal("archive state")
+	}
+	pub.client = client
+	scanner := &@HANDLER@{@DB@: conn, @OUT@: pub}
+	// local scan start
+ tick := time.NewTicker(75 * time.Millisecond)
+	defer tick.Stop()
+	for i := 0; i < 2; i++ {
+		<-tick.C
+		if os.Getenv("H92_MUTANT") != "scan" {
+			check(scanner.ScanPending(t.Context()))
+		}
+	}
+	if pub.attempts.Load() != 3 || pub.accepted.Load() != 1 || number("SELECT COUNT(*) FROM @BOX@ WHERE @sent@=1") != 1 {
+		t.Fatal("h93:scan")
+	}
+	// local scan end
+ tasks, err := inspector.ListPendingTasks(out)
+	check(err)
+	if len(tasks) != 1 {
+		t.Fatal("unexpected queue depth")
+	}
+	first := tasks[0]
+	var got event
+	check(json.Unmarshal(first.Payload, &got))
+	if got != e {
+		t.Fatal("payload drift")
+	}
+	// A failing effect must also roll back the consumer receipt.
+	_, err = db.Exec("INSERT INTO @TABLE@ VALUES ('beta',?,13,0)", id)
+	check(err)
+	poison, err := json.Marshal(event{"beta", id, 13})
+	check(err)
+	if scanner.Consume(t.Context(), asynq.NewTask(first.Type, poison)) == nil || number("SELECT count(*) FROM @INBOX@") != 0 {
+		t.Fatal("receipt rollback")
+	}
+	// Retention allows inspecting the independently submitted duplicate.
+	duplicate, err := client.Enqueue(asynq.NewTask(first.Type, first.Payload), asynq.Queue(out), asynq.Retention(time.Minute))
+	check(err)
+	if duplicate.ID == first.ID {
+		t.Fatal("non-independent delivery")
+	}
+	run(out, asynq.HandlerFunc(scanner.Consume), []string{first.ID, duplicate.ID}, asynq.TaskStateCompleted)
+	if number("SELECT count(*) FROM @INBOX@ WHERE @tenant_id@='alpha' AND @id@=?", id) != 1 {
+		t.Fatal("missing receipt")
+	}
+	if os.Getenv("H92_MUTANT") == "receipt" {
+		_, err = db.Exec("DELETE FROM @INBOX@")
+		check(err)
+	}
+	restarted := &@HANDLER@{@DB@: conn, @OUT@: pub}
+	check(restarted.Consume(t.Context(), asynq.NewTask(first.Type, first.Payload)))
+	if number("SELECT @applied@ FROM @TABLE@ WHERE @tenant_id@='alpha' AND @id@=?", id) != 17 || number("SELECT @applied@ FROM @TABLE@ WHERE @tenant_id@='beta' AND @id@=?", id) != 0 || number("SELECT COUNT(*) FROM @INBOX@") != 1 {
+		t.Fatal("h93:receipt")
+	}
+	t.Log("h93:archived=1 retries=1 ticks=2 published=1 deliveries=3 receipts=1 applied=17 rollback=1")
+}

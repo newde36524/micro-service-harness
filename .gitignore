@@ -1,0 +1,23 @@
+/bin/
+__pycache__/
+
+# Local Harness state, Codex configuration and SQLite journals
+/.micro-service-harness/
+/.codex/
+*.db
+*.db-*
+*.sqlite
+*.sqlite-*
+*.sqlite3
+*.sqlite3-*
+
+# Local settings, credentials and diagnostics
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.log
+.DS_Store

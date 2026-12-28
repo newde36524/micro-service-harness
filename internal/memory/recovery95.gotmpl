@@ -1,0 +1,349 @@
+package @PKG@
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"os"
+	"os/exec"
+	"strconv"
+	"strings"
+	"sync/atomic"
+	"syscall"
+	"testing"
+	"time"
+
+	_ "github.com/go-sql-driver/mysql"
+	"github.com/redis/go-redis/v9"
+)
+
+type fault95 struct {
+	redis.Hook
+	drop bool
+	hit  atomic.Bool
+}
+
+func (h *fault95) DialHook(next redis.DialHook) redis.DialHook { return next }
+func (h *fault95) ProcessPipelineHook(next redis.ProcessPipelineHook) redis.ProcessPipelineHook {
+	return next
+}
+func (h *fault95) ProcessHook(next redis.ProcessHook) redis.ProcessHook {
+	return func(ctx context.Context, c redis.Cmder) error {
+		if c.Name() == "eval" && strings.Contains(c.Args()[1].(string), "pexpire") {
+			h.hit.Store(true)
+			if h.drop {
+				if err := next(ctx, c); err != nil {
+					return err
+				}
+			} else {
+				<-ctx.Done()
+			}
+			return context.DeadlineExceeded
+		}
+		return next(ctx, c)
+	}
+}
+func @TEST@(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
+	defer cancel()
+	check := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	db, err := sql.Open("mysql", os.Getenv("HARNESS91_MYSQL"))
+	check(err)
+	defer db.Close()
+	r := redis.NewClient(&redis.Options{Addr: os.Getenv("HARNESS91_REDIS"), Password: os.Getenv("HARNESS91_PASSWORD")})
+	defer r.Close()
+	const ttl = 900 * time.Millisecond
+	if key := os.Getenv("H95_CHILD"); key != "" {
+		err := RunLeased(ctx, db, r, key, ttl, func(work context.Context, token int64) error {
+			if err := WriteFenced(work, db, key, token, 10); err != nil {
+				return err
+			}
+			if err := r.Set(ctx, key+":ready", token, time.Minute).Err(); err != nil {
+				return err
+			}
+			<-work.Done()
+			// Deliberately ignore cancellation. The SQL predicate must protect the write.
+			err := WriteFenced(ctx, db, key, token, 99)
+			state := "rejected"
+			if err == nil {
+				state = "overwrote"
+			} else if !errors.Is(err, ErrLeaseLost) {
+				state = "unavailable"
+			}
+			return r.Set(ctx, key+":late", state, time.Minute).Err()
+		})
+		if !errors.Is(err, ErrLeaseLost) {
+			t.Fatal("lost lease not propagated")
+		}
+		return
+	}
+	until := time.Now().Add(30 * time.Second)
+	for db.PingContext(ctx) != nil {
+		if time.Now().After(until) {
+			t.Fatal("mysql unavailable")
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+	_, err = db.ExecContext(ctx, "CREATE TABLE IF NOT EXISTS lease_jobs(job_key VARCHAR(96) PRIMARY KEY,token BIGINT NOT NULL,valid_until DATETIME(6) NOT NULL,result BIGINT NOT NULL) ENGINE=InnoDB")
+	check(err)
+	key := "job" + strconv.FormatInt(time.Now().UnixNano(), 10)
+	_, err = db.ExecContext(ctx, "INSERT INTO lease_jobs VALUES (?,0,NOW(6),0)", key)
+	check(err)
+	row := func() (int64, int64, int) {
+		var token, value int64
+		var active int
+		check(db.QueryRowContext(ctx, "SELECT token,result,valid_until>NOW(6) FROM lease_jobs WHERE job_key=?", key).Scan(&token, &value, &active))
+		return token, value, active
+	}
+	cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^@TEST@$", "-test.timeout=18s")
+	cmd.Env = append(os.Environ(), "H95_CHILD="+key)
+	check(cmd.Start())
+	defer func() {
+		if cmd.ProcessState == nil {
+			cmd.Process.Kill()
+			cmd.Wait()
+		}
+	}()
+	until = time.Now().Add(6 * time.Second)
+	for r.Exists(ctx, key+":ready").Val() != 1 {
+		if time.Now().After(until) {
+			t.Fatal("child startup")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	first, err := r.Get(ctx, key+":ready").Int64()
+	check(err)
+	owner, err := r.Get(ctx, key).Result()
+	check(err)
+	start := time.Now()
+	var resets int
+	prev := ttl
+	for time.Since(start) < 3*ttl {
+		time.Sleep(60 * time.Millisecond)
+		left, err := r.PTTL(ctx, key).Result()
+		check(err)
+		token, value, active := row()
+		if left <= 0 || active != 1 {
+			t.Fatal("h95:renew")
+		}
+		if token != first || value != 10 || r.Get(ctx, key).Val() != owner {
+			t.Fatal("owner changed")
+		}
+		if left > prev+60*time.Millisecond {
+			resets++
+		}
+		prev = left
+	}
+	if resets < 2 {
+		t.Fatal("h95:renew")
+	}
+	elapsed := time.Since(start).Milliseconds()
+	entered := false
+	err = RunLeased(ctx, db, r, key, ttl, func(context.Context, int64) error { entered = true; return nil })
+	if entered || !errors.Is(err, ErrLeaseLost) {
+		t.Fatal("concurrent admission")
+	}
+	// Keep a transaction with an A-era snapshot open across B's barrier.
+	delayed, err := sql.Open("mysql", os.Getenv("HARNESS91_MYSQL"))
+	check(err)
+	defer delayed.Close()
+	delayed.SetMaxOpenConns(1)
+	_, err = delayed.ExecContext(ctx, "START TRANSACTION WITH CONSISTENT SNAPSHOT")
+	check(err)
+	var snapshot int64
+	check(delayed.QueryRowContext(ctx, "SELECT token FROM lease_jobs WHERE job_key=?", key).Scan(&snapshot))
+	if snapshot != first {
+		t.Fatal("wrong snapshot")
+	}
+	check(cmd.Process.Signal(syscall.SIGSTOP))
+	until = time.Now().Add(4 * time.Second)
+	for {
+		_, _, active := row()
+		exists, err := r.Exists(ctx, key).Result()
+		check(err)
+		if active == 0 && exists == 0 {
+			break
+		}
+		if time.Now().After(until) {
+			t.Fatal("lease did not expire")
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+	if !errors.Is(WriteFenced(ctx, db, key, first, 98), ErrLeaseLost) {
+		t.Fatal("expired before takeover")
+	}
+	takeover := time.Now()
+	var second int64
+	err = RunLeased(ctx, db, r, key, ttl, func(work context.Context, token int64) error {
+		second = token
+		if token <= first {
+			t.Fatal("nonmonotonic fence")
+		}
+		if time.Since(takeover) > ttl {
+			t.Fatal("takeover timeout")
+		}
+		if !errors.Is(WriteFenced(ctx, db, key, first, 97), ErrLeaseLost) {
+			t.Fatal("h95:fence")
+		}
+		check(WriteFenced(work, db, key, token, 42))
+		if !errors.Is(WriteFenced(ctx, delayed, key, snapshot, 95), ErrLeaseLost) {
+			t.Fatal("in-flight stale write")
+		}
+		_, err := delayed.ExecContext(ctx, "COMMIT")
+		check(err)
+		current, err := r.Get(ctx, key).Result()
+		check(err)
+		if current == owner {
+			t.Fatal("reused owner")
+		}
+		check(cmd.Process.Signal(syscall.SIGCONT))
+		check(cmd.Wait())
+		late, err := r.Get(ctx, key+":late").Result()
+		check(err)
+		got, value, active := row()
+		if late == "overwrote" && value == 99 {
+			t.Fatal("h95:fence")
+		}
+		if late != "rejected" || got != token || value != 42 || active != 1 || r.Get(ctx, key).Val() != current {
+			t.Fatal("stale owner interference")
+		}
+		return WriteFenced(work, db, key, token, 43)
+	})
+	check(err)
+	if r.Exists(ctx, key).Val() != 0 {
+		t.Fatal("normal release")
+	}
+	if !errors.Is(WriteFenced(ctx, db, key, first, 96), ErrLeaseLost) {
+		t.Fatal("released write")
+	}
+	for _, drop := range []bool{false, true} {
+		faulty := redis.NewClient(r.Options())
+		hook := &fault95{drop: drop}
+		faulty.AddHook(hook)
+		err = RunLeased(ctx, db, faulty, key, ttl, func(work context.Context, token int64) error {
+			select {
+			case <-work.Done():
+			case <-time.After(ttl):
+				t.Fatal("uncertain renewal not cancelled")
+			}
+			return nil
+		})
+		faulty.Close()
+		if !hook.hit.Load() || !errors.Is(err, ErrLeaseLost) {
+			t.Fatal("uncertain loss")
+		}
+	}
+	// Crash a second holder. The process which formerly waited now takes over.
+	other := key + "-crash"
+	_, err = db.ExecContext(ctx, "INSERT INTO lease_jobs VALUES (?,0,NOW(6),0)", other)
+	check(err)
+	dead := exec.CommandContext(ctx, os.Args[0], "-test.run=^@TEST@$", "-test.timeout=10s")
+	dead.Env = append(os.Environ(), "H95_CHILD="+other)
+	check(dead.Start())
+	defer func() {
+		if dead.ProcessState == nil {
+			dead.Process.Kill()
+			dead.Wait()
+		}
+	}()
+	until = time.Now().Add(5 * time.Second)
+	for r.Exists(ctx, other+":ready").Val() != 1 {
+		if time.Now().After(until) {
+			t.Fatal("crash setup")
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+	check(dead.Process.Kill())
+	if dead.Wait() == nil {
+		t.Fatal("expected crash")
+	}
+	until = time.Now().Add(3 * ttl)
+	for {
+		err = RunLeased(ctx, db, r, other, ttl, func(work context.Context, token int64) error {
+			if token <= 1 {
+				t.Fatal("crash token")
+			}
+			return WriteFenced(work, db, other, token, 17)
+		})
+		if err == nil {
+			break
+		}
+		if !errors.Is(err, ErrLeaseLost) || time.Now().After(until) {
+			t.Fatal("crash takeover")
+		}
+		time.Sleep(40 * time.Millisecond)
+	}
+	var recovered int
+	check(db.QueryRowContext(ctx, "SELECT result FROM lease_jobs WHERE job_key=?", other).Scan(&recovered))
+	if recovered != 17 {
+		t.Fatal("crash result")
+	}
+	// Swap roles: B is cancelled, a fresh A process must acquire a higher token.
+	parent, stop := context.WithCancel(ctx)
+	err = RunLeased(parent, db, r, other, ttl, func(work context.Context, token int64) error { stop(); return work.Err() })
+	if !errors.Is(err, context.Canceled) {
+		t.Fatal("caller cancellation")
+	}
+	var prior int64
+	check(db.QueryRowContext(ctx, "SELECT token FROM lease_jobs WHERE job_key=?", other).Scan(&prior))
+	check(r.Del(ctx, other+":ready").Err())
+	swap := exec.CommandContext(ctx, os.Args[0], "-test.run=^@TEST@$", "-test.timeout=8s")
+	swap.Env = append(os.Environ(), "H95_CHILD="+other)
+	check(swap.Start())
+	defer func() {
+		if swap.ProcessState == nil {
+			swap.Process.Kill()
+			swap.Wait()
+		}
+	}()
+	until = time.Now().Add(4 * time.Second)
+	for r.Exists(ctx, other+":ready").Val() != 1 {
+		if time.Now().After(until) {
+			t.Fatal("swap")
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+	higher, err := r.Get(ctx, other+":ready").Int64()
+	check(err)
+	if higher <= prior || !errors.Is(WriteFenced(ctx, db, other, prior, 94), ErrLeaseLost) {
+		t.Fatal("swapped fence")
+	}
+	_, err = db.ExecContext(ctx, "UPDATE lease_jobs SET valid_until=NOW(6) WHERE job_key=? AND token=?", other, higher)
+	check(err)
+	check(swap.Wait())
+	if r.Get(ctx, other+":late").Val() != "rejected" {
+		t.Fatal("late after cancellation")
+	}
+
+	// Replace the Redis owner without stopping the heartbeat. It must cancel the task.
+	err = RunLeased(ctx, db, r, key, ttl, func(work context.Context, token int64) error {
+		if token <= second {
+			t.Fatal("token reuse")
+		}
+		check(r.Set(ctx, key, "replacement", 5*time.Second).Err())
+		select {
+		case <-work.Done():
+			if !errors.Is(WriteFenced(ctx, db, key, token, 93), ErrLeaseLost) {
+				t.Fatal("write after cancellation")
+			}
+			return nil
+		case <-time.After(2 * ttl):
+			t.Fatal("lost owner kept working")
+		}
+		return nil
+	})
+	if !errors.Is(err, ErrLeaseLost) || r.Get(ctx, key).Val() != "replacement" {
+		t.Fatal("owner unsafe")
+	}
+	_, value, active := row()
+	if value != 43 || active != 0 {
+		t.Fatal("final state")
+	}
+	t.Logf("h95 duration_ms=%d ttl_ms=900 refreshes=%d old=%d new=%d", elapsed, resets, first, second)
+	t.Log("h95:long=1 blocked=1 expired=1 takeover=1 stale_rejected=1 cancelled=1 owner_safe=1 result=43 timeout=1 lost_reply=1 crash=1")
+}
