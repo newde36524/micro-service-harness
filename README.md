@@ -60,11 +60,12 @@ Codex 桌面端或 CLI
 
 ### 可选：让 Codex 安装
 
-如需 M14 和可选升级，请下载 [main 分支 Skill 安装包](https://raw.githubusercontent.com/newde36524/micro-service-harness/main/dist/install-micro-service-harness.zip)。首次安装编译包内源码，已有程序会先检查更新。此包随主分支更新，M14 未单独打标签，使用 `@latest` 仍会获取已发布版本。
+macOS 和 Linux 用户需先安装 Python 3、Go 和 Codex CLI。v1.3.0 提供两种 Skill 安装包，任选其一。
 
-如需固定发布版，macOS 和 Linux 用户请下载 [v1.2.0 安装 Skill](https://github.com/newde36524/micro-service-harness/releases/download/v1.2.0/install-micro-service-harness.zip)，解压到 `${CODEX_HOME:-$HOME/.codex}/skills/`，保留 `install-micro-service-harness` 目录。需要 Python 3、Go 和 Codex CLI。
+- [v1.3.0 轻量安装包](https://github.com/newde36524/micro-service-harness/releases/download/v1.3.0/install-micro-service-harness.zip) 首次安装通过 `go install` 获取 `@latest`，会跟随最新发布版。若代理仍返回 v1.0.x 或 v1.1.x，脚本会回退到 v1.2.0。
+- [v1.3.0 随附源码包](https://github.com/newde36524/micro-service-harness/releases/download/v1.3.0/install-micro-service-harness-source-v1.3.0.zip) 首次安装固定编译 v1.3.0，仍需下载或缓存 Go 依赖。需要指定版本时请选择此包。
 
-首次安装通过 `go install` 获取 `@latest`。若代理仍返回 v1.0.x 或 v1.1.x，脚本会重试 v1.2.0。另有[随附源码包](https://github.com/newde36524/micro-service-harness/releases/download/v1.2.0/install-micro-service-harness-source-v1.2.0.zip)，固定编译该版源码，仍需下载或缓存 Go 依赖。两种安装包二选一，切换时请整体替换技能目录，避免残留旧源码。两者均不会覆盖已安装的程序。
+解压到 `${CODEX_HOME:-$HOME/.codex}/skills/`，保留 `install-micro-service-harness` 目录。更新 Skill 时请整体替换该目录，避免残留旧源码。
 
 重新打开 Codex，在目标项目或其子目录输入：
 
@@ -72,7 +73,9 @@ Codex 桌面端或 CLI
 $install-micro-service-harness
 ```
 
-Skill 从会话的实际工作目录向上查找最近的工程清单，例如 `go.mod`、`package.json` 或 `pyproject.toml`，安装或复用扩展，自动注册该工程并回读结果。使用新版 main 安装包时，已有安装会通过 Git 查询 GitHub main。提交一致直接复用。提交不同或本地构建缺少提交号时，Codex 会询问是否升级。选择保留仍会继续注册。离线或缺少 Git 时跳过检查。升级会核对已确认的提交，编译验证后原路径替换 Harness，保留 Hook 配置。独立定时任务副本及 Skill 自身不随之更新。没有工程标记时只安装扩展，不猜测当前目录。不会自行升级、恢复已暂停的项目或代替用户信任 Hooks。已有旧版 Skill 时请先更新个人技能目录中的对应文件。
+Skill 从会话的实际工作目录向上查找最近的工程清单，例如 `go.mod`、`package.json` 或 `pyproject.toml`，安装或复用扩展，自动注册该工程并回读结果。
+
+两种安装包都会在检测到已有安装时通过 Git 查询 GitHub main 分支。该分支可能领先正式版。提交一致直接复用。提交不同或本地构建缺少提交号时，Codex 会询问是否升级。选择保留仍会继续注册。离线或缺少 Git 时跳过检查。升级会核对已确认的提交，编译验证后原路径替换 Harness，保留 Hook 配置。独立定时任务副本及 Skill 自身不随之更新。没有工程标记时只安装扩展，不猜测当前目录。不会自行升级、恢复已暂停的项目或代替用户信任 Hooks。
 
 首次安装后执行第 2 步。看到 `registered=project:…` 后无需重复执行第 3 步。使用命令行安装则从第 1 步开始。
 
@@ -81,7 +84,7 @@ Skill 从会话的实际工作目录向上查找最近的工程清单，例如 `
 在任意目录安装。Go 会将可执行文件放入 `GOBIN`，未设置时通常使用 `$(go env GOPATH)/bin`。请确保该目录在 `PATH` 中。
 
 ```sh
-go install github.com/newde36524/micro-service-harness/cmd/harness@v1.2.0
+go install github.com/newde36524/micro-service-harness/cmd/harness@v1.3.0
 harness extension install
 harness extension status
 ```
