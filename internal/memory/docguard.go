@@ -3,7 +3,7 @@ package memory
 import (
 	"strings"
 
-	"micro-service-harness/internal/induction"
+	"github.com/newde36524/micro-service-harness/internal/induction"
 )
 
 // Only active, source-backed document rules join the existing direct check pipeline.

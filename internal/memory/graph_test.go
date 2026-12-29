@@ -3,7 +3,7 @@ package memory
 import (
 	"testing"
 
-	"micro-service-harness/internal/induction"
+	"github.com/newde36524/micro-service-harness/internal/induction"
 )
 
 func TestGraphApprovalSeparation(t *testing.T) {

@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"micro-service-harness/internal/memory"
+	"github.com/newde36524/micro-service-harness/internal/memory"
 )
 
 func TestIdentity(t *testing.T) {

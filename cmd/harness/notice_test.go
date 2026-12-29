@@ -1,7 +1,7 @@
 package main
 
 import (
-	"micro-service-harness/internal/memory"
+	"github.com/newde36524/micro-service-harness/internal/memory"
 	"strings"
 	"testing"
 	"time"

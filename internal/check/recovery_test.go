@@ -1,7 +1,7 @@
 package check
 
 import (
-	"micro-service-harness/internal/memory"
+	"github.com/newde36524/micro-service-harness/internal/memory"
 	"path/filepath"
 	"strings"
 	"testing"

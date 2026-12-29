@@ -15,7 +15,7 @@ import (
 	"strings"
 	"time"
 
-	"micro-service-harness/internal/induction"
+	"github.com/newde36524/micro-service-harness/internal/induction"
 )
 
 const branchSchema = stackSchema + pathSchema + `

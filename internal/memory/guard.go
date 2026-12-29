@@ -8,7 +8,7 @@ import (
 	"fmt"
 	"strings"
 
-	"micro-service-harness/internal/induction"
+	"github.com/newde36524/micro-service-harness/internal/induction"
 )
 
 // Approvals bind the consuming project, rule version and checker revision.

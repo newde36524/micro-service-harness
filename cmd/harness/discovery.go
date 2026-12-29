@@ -7,8 +7,8 @@ import (
 	"strconv"
 	"syscall"
 
-	"micro-service-harness/internal/memory"
-	"micro-service-harness/internal/project"
+	"github.com/newde36524/micro-service-harness/internal/memory"
+	"github.com/newde36524/micro-service-harness/internal/project"
 )
 
 // launchd must not open Desktop or issue tests. Only enqueue project IDs.

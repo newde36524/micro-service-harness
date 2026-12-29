@@ -6,7 +6,11 @@ func (t *task) observeOrder(p Profile, now snapshot) {
 	if t.Order == nil {
 		t.Order = map[string]string{}
 	}
-	for gen, src := range p.Generated {
+	for gen := range p.Generated {
+		src := p.sourceFor(gen, t.Seen, now, t.Tracking.Problems)
+		if t.Seen[src] == now[src] {
+			src = p.sourceFor(gen, t.Base, now, t.Tracking.Problems)
+		}
 		if t.Seen[gen] == now[gen] {
 			if t.Seen[src] != now[src] && t.Order[gen] == "source-first" {
 				t.Order[gen] = "source-revised"
@@ -36,7 +40,7 @@ func (t task) sequence(p Profile, now snapshot) string {
 		if t.Base[gen] == now[gen] || now[gen] == "missing" {
 			continue
 		}
-		if t.Tracking.Problems[gen] != "" || t.Tracking.Problems[p.Generated[gen]] != "" {
+		if t.Tracking.Problems[gen] != "" || t.Tracking.Problems[p.sourceFor(gen, t.Base, now, t.Tracking.Problems)] != "" {
 			return "unknown"
 		}
 		switch t.Order[gen] {

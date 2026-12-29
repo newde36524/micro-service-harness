@@ -56,32 +56,31 @@ Codex 桌面端或 CLI
 
 准备 Git、与 [go.mod](go.mod) 匹配的 Go 工具链和支持 Hooks 的 Codex CLI。即使日常使用桌面端，首次安装时也需要在 CLI 中确认信任。
 
-### 1. 构建并安装用户级扩展
+### 1. 用 Go 安装
 
-已有源码时，直接在 Harness 仓库根目录从 `go build` 开始执行。
+安装已发布的最新版本。Go 会将可执行文件放入 `GOBIN`，未设置时通常使用 `$(go env GOPATH)/bin`。请确保该目录在 `PATH` 中。
 
 ```sh
-git clone https://github.com/newde36524/micro-service-harness.git
-cd micro-service-harness
-go build -o bin/harness ./cmd/harness
-./bin/harness extension install
-./bin/harness extension status
+go install github.com/newde36524/micro-service-harness/cmd/harness@latest
+harness extension install
+harness extension status
 ```
 
-看到 `user_hooks=6/6 paused=false` 表示六个 Hook 已配置且扩展未暂停。安装会更新 `$CODEX_HOME/hooks.json`，默认路径为 `~/.codex/hooks.json`。配置会引用当前二进制文件的绝对路径，请保留该文件及其位置。
+如果远端尚未发布包含 M11 的版本，或需要验证本地改动，请在这份源码根目录改用 `go install ./cmd/harness`，然后执行相同的两条扩展命令。
+
+看到 `user_hooks=6/6 paused=false` 表示六个 Hook 已配置且扩展未暂停。安装会更新 `$CODEX_HOME/hooks.json`，默认路径为 `~/.codex/hooks.json`。配置引用二进制文件的绝对路径。若曾从源码目录安装，请先用旧路径运行 `extension uninstall`，再从新路径安装并核对信任。
 
 ### 2. 在 Codex 中确认信任
 
-在当前终端运行 `codex`，进入 CLI 后输入 `/hooks`。逐项核对六条指向本机 `bin/harness` 的 `hook --family` 命令，确认可信后启用。退出 CLI，之后在目标项目中开启新会话即可。无需为每个派生项目重复安装。
+在当前终端运行 `codex`，进入 CLI 后输入 `/hooks`。逐项核对六条指向 `command -v harness` 所显示路径的 `hook --family` 命令，确认可信后启用。退出 CLI，之后在目标项目中开启新会话即可。无需为每个派生项目重复安装。
 
 ### 可选：验证项目识别与会话采集
 
-已有目标项目时，可以手动检查识别结果。以下示例从 Harness 仓库根目录开始，将 `/path/to/your-project` 换成模板或派生项目的实际路径。两个仓库可以放在不同目录。
+已有目标项目时，可以手动检查识别结果。将 `/path/to/your-project` 换成模板或派生项目的实际路径。
 
 ```sh
-H="$PWD/bin/harness"
 cd /path/to/your-project
-"$H" extension detect
+harness extension detect
 ```
 
 输出包含 `go-zero-microservice@1` 表示识别成功。若输出 `unrelated`，请核对当前 Git 仓库和[模板识别条件](docs/m8.md)。
@@ -89,34 +88,49 @@ cd /path/to/your-project
 要进一步验证 Hook 是否触发，在 Codex 桌面端或 CLI 中打开目标项目的**新会话**，通过输入框发送“请执行一次 git status --short，概括工作区状态”。完成后回到刚才的终端运行以下命令。
 
 ```sh
-"$H" doctor
-"$H" check
+harness doctor
+harness check
 ```
 
 核对 `user_trust=6/6`、项目身份及事件数量是否增长。`trust` 表示旧版项目级接入。只有安装状态正常还不能证明当前会话触发了 Hook。连接器委派可能缺少用户输入事件，此时仅追踪可观察到的操作。详见[故障排查](docs/m105.md)。
 
 ## 日常使用
 
-正常向 Codex 描述需求即可。发现错误时，尽量在同一会话的下一轮说明哪里错了、为什么以及期望行为。下列命令均在目标仓库执行。如果跳过了可选验证或新开了终端，先将 `H` 设为本机可执行文件的绝对路径，例如 `H="$HOME/dev/micro-service-harness/bin/harness"`。
+正常向 Codex 描述需求即可。发现错误时，尽量在同一会话的下一轮说明哪里错了、为什么以及期望行为。下列命令均在目标仓库执行。
 
 | 想了解什么 | 命令 |
 | --- | --- |
-| 最近的自检和中断记录 | `"$H" check` |
-| 项目规范及来源 | `"$H" guidance` |
-| 现有经验和候选 | `"$H" memory list` |
-| 某条经验的证据与作用域 | `"$H" memory explain ID` |
-| 已有业务测试与经验的关联 | `"$H" runtime discover` |
-| 最近七天的建议 | `"$H" stats --days 7 --advice` |
-| 本周进展与上周同期 | `"$H" weekly --current` |
-| 最近一个完整自然周 | `"$H" weekly` |
+| 最近的自检和中断记录 | `harness check` |
+| 项目规范及来源 | `harness guidance` |
+| 现有经验和候选 | `harness memory list` |
+| 某条经验的证据与作用域 | `harness memory explain ID` |
+| 已有业务测试与经验的关联 | `harness runtime discover` |
+| 最近七天的建议 | `harness stats --days 7 --advice` |
+| 本周进展与上周同期 | `harness weekly --current` |
+| 最近一个完整自然周 | `harness weekly` |
 
-**经验审核。** 将 `ID` 换成实际编号。对待审候选，用 `"$H" memory approve ID` 接受或用 `"$H" memory reject ID` 拒绝。部分明确偏好可直接启用。启用提醒、允许自动修复和运行项目测试是不同的权限。详见[规范提炼](docs/m81.md)和[自动测试模式](docs/m87.md)。
+**经验审核。** 将 `ID` 换成实际编号。对待审候选，用 `harness memory approve ID` 接受或用 `harness memory reject ID` 拒绝。部分明确偏好可直接启用。启用提醒、允许自动修复和运行项目测试是不同的权限。详见[规范提炼](docs/m81.md)和[自动测试模式](docs/m87.md)。
 
 **评估效果。** 重点观察首次遵循率、自动修复成功率和重复违规率，同时看样本数与事件完整性。`0/0` 表示缺少可评价样本。实验数据与日常任务分开统计。macOS 用户可选装[定时周报](docs/m52.md#周报与定时任务)。
 
 ## 自检与补验
 
-安装用户级扩展后，仍需按项目配置契约与调用方的映射。假设修改 `api/order.proto` 时必须验证两个 Go 包，可以在仓库外准备如下 JSON 文件。请先替换为实际存在的文件和包路径。
+### 默认自动发现
+
+无需准备 JSON 文件。识别到模板或派生项目后，Harness 会在会话启动和新任务开始时扫描当前 Go 模块，根据生成文件头、goctl 目录结构、Proto 导入和 Go 包反向依赖识别受影响的包。扫描在本地完成，不调用模型、运行生成器或自动执行项目测试。
+
+```sh
+harness policy discover   # 只读预览推断结果，可在首次会话前使用
+harness policy status     # 查看当前生效的策略和严格模式状态
+```
+
+默认仅报告。修改已识别的契约后，Codex 可按提示在授权范围内执行 `harness verify 轮次编号`。只通过编译的包会单独统计，所有包都没有实际通过的测试时不会判为通过。任务中依赖映射发生变化时，请开启下一轮刷新。
+
+`contracts` 列出契约及关联包，`generated` 指向源定义。多个 API 共用生成物时以 `sources` 中的完整列表为准。`unresolved` 表示无法可靠关联的文件。静态扫描可能多选同一服务下的 API，无法保证覆盖跨仓库、动态调用和嵌套模块。详见 [M11 发现规则与验收](docs/m11.md)。
+
+### 高级选项：手动配置
+
+已有手动策略优先，升级后保留原设置。仅在需要明确限定调用方、处理特殊目录或强制补验时配置。假设修改 `api/order.proto` 时必须验证两个 Go 包，可以在仓库外准备如下 JSON 文件。请先替换为实际存在的文件和包路径。
 
 ```json
 {
@@ -132,9 +146,10 @@ cd /path/to/your-project
 
 | 模式 | 命令 |
 | --- | --- |
-| 仅报告，适合首次试用 | `"$H" policy "$HOME/order-policy.json"` |
-| 严格模式，缺少必要回执时请求 Codex 补验 | `"$H" policy "$HOME/order-policy.json" --strict` |
-| 停用当前映射 | `"$H" policy off` |
+| 仅报告，适合首次试用 | `harness policy "$HOME/order-policy.json"` |
+| 严格模式，缺少必要回执时请求 Codex 补验 | `harness policy "$HOME/order-policy.json" --strict` |
+| 停用映射并保持关闭 | `harness policy off` |
+| 替换手动配置，恢复自动发现 | `harness policy auto` |
 
 策略载入本机 SQLite，更新文件后需重新加载。严格模式下，Codex 按 Hook 提示执行 `harness verify`，在现有权限内运行映射的 Go 测试。补验失败或证据不完整时，请查看报告中的未验证项。自检只覆盖已映射或已适配的场景，仍需保留项目自身的 CI 和代码评审。
 
@@ -142,7 +157,7 @@ cd /path/to/your-project
 
 - 本地数据库位于 `~/.micro-service-harness/state.db`。执行证据、纠正摘要和项目路径可能包含私有信息。公开问题报告前请脱敏，不要上传本机数据库、原始会话或凭据。
 - 语义提炼和自动修复可使用当前 Codex 会话，会消耗 Codex 额度。运行测试会执行仓库代码。模板指纹只用于判断适用范围，请仅对可信仓库启用自动执行。
-- `"$H" extension off` 暂停本机接入，`"$H" extension on` 恢复。迁移二进制前先执行 `"$H" extension uninstall` 移除用户级命令。卸载保留数据库和旧版项目级配置，完成后重开会话。
+- `harness extension off` 暂停本机接入，`harness extension on` 恢复。迁移二进制前先执行 `harness extension uninstall` 移除用户级命令。卸载保留数据库和旧版项目级配置，完成后重开会话。
 
 ## 技术文档
 
@@ -157,6 +172,7 @@ cd /path/to/your-project
 <details>
 <summary>按版本查阅全部专题文档</summary>
 
+- [M11 安装和自动发现](docs/m11.md)
 - [M3 桌面验收记录](docs/m3-acceptance.md)
 - [M4 · 从纠正到项目经验](docs/m4.md)
 - [M5 持续评估](docs/m5.md)

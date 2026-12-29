@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"micro-service-harness/internal/memory"
+	"github.com/newde36524/micro-service-harness/internal/memory"
 	"regexp"
 	"slices"
 	"strings"

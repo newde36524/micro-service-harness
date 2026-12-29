@@ -3,7 +3,7 @@ package memory
 import (
 	"database/sql"
 	"fmt"
-	"micro-service-harness/internal/induction"
+	"github.com/newde36524/micro-service-harness/internal/induction"
 	"strings"
 )
 

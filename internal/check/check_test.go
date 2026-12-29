@@ -2,7 +2,7 @@ package check
 
 import (
 	"context"
-	"micro-service-harness/internal/memory"
+	"github.com/newde36524/micro-service-harness/internal/memory"
 	"os"
 	"path/filepath"
 	"strings"

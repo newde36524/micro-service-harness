@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"micro-service-harness/internal/memory"
-	"micro-service-harness/internal/project"
+	"github.com/newde36524/micro-service-harness/internal/memory"
+	"github.com/newde36524/micro-service-harness/internal/project"
 )
 
 // TestInheritedRecall exercises project initialization, stable keys, and project-only usage history.

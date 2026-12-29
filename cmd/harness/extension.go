@@ -6,8 +6,8 @@ import (
 	"os"
 	"path/filepath"
 
-	"micro-service-harness/internal/hooks"
-	"micro-service-harness/internal/project"
+	"github.com/newde36524/micro-service-harness/internal/hooks"
+	"github.com/newde36524/micro-service-harness/internal/project"
 )
 
 func codexDir(home string) string {

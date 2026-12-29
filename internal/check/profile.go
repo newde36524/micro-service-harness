@@ -17,6 +17,9 @@ import (
 
 // Profile is a locally approved mapping. All paths are relative to the Git root.
 type Profile struct {
+	Auto             bool                `json:"auto,omitempty"`
+	Sources          map[string][]string `json:"sources,omitempty"`
+	Unresolved       []string            `json:"unresolved,omitempty"`
 	Contracts        map[string][]string `json:"contracts"`
 	Generated        map[string]string   `json:"generated"`
 	Watch            []string            `json:"watch"`
@@ -45,6 +48,9 @@ func Parse(data []byte) (Profile, error) {
 		}
 		paths = append(paths, file)
 		for _, pkg := range packages {
+			if p.Auto && pkg == "." {
+				continue
+			}
 			if !strings.HasPrefix(pkg, "./") {
 				return p, errors.New("use ./relative/package")
 			}
@@ -56,6 +62,9 @@ func Parse(data []byte) (Profile, error) {
 			return p, errors.New("source equals generated file")
 		}
 		paths = append(paths, g, s)
+	}
+	if p.Auto {
+		paths = uniqueSorted(paths)
 	}
 	if len(paths) > 128 {
 		return p, errors.New("too many paths")
@@ -138,9 +147,38 @@ func capture(root string, p Profile) (snapshot, error) {
 		return nil
 	}
 	paths := append([]string{"go.mod", "go.sum", "go.work", "go.work.sum"}, p.Watch...)
+	visited := map[string]bool{}
 	for file, pkgs := range p.Contracts {
 		paths = append(paths, file)
 		for _, pkg := range pkgs {
+			if p.Auto {
+				if visited[pkg] {
+					continue
+				}
+				visited[pkg] = true
+				dir := strings.TrimPrefix(pkg, "./")
+				folder, err := fs.Open(dir)
+				if err != nil {
+					return nil, err
+				}
+				entries, err := folder.ReadDir(1025)
+				folder.Close()
+				if err == io.EOF {
+					err = nil
+				}
+				if len(entries) > 1024 {
+					return nil, errors.New("snapshot limit")
+				}
+				if err != nil {
+					return nil, err
+				}
+				for _, entry := range entries {
+					if strings.HasSuffix(entry.Name(), ".go") {
+						paths = append(paths, filepath.Join(dir, entry.Name()))
+					}
+				}
+				continue
+			}
 			paths = append(paths, pkg[2:])
 		}
 	}

@@ -1,4 +1,4 @@
-module micro-service-harness
+module github.com/newde36524/micro-service-harness
 
 go 1.27.4
 

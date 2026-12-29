@@ -3,7 +3,7 @@ package check
 import (
 	"database/sql"
 	"encoding/json"
-	"micro-service-harness/internal/memory"
+	"github.com/newde36524/micro-service-harness/internal/memory"
 	"regexp"
 	"sort"
 	"strings"

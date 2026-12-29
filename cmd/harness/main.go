@@ -6,12 +6,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/newde36524/micro-service-harness/internal/check"
+	"github.com/newde36524/micro-service-harness/internal/hooks"
+	"github.com/newde36524/micro-service-harness/internal/memory"
+	"github.com/newde36524/micro-service-harness/internal/metrics"
+	"github.com/newde36524/micro-service-harness/internal/project"
 	"io"
-	"micro-service-harness/internal/check"
-	"micro-service-harness/internal/hooks"
-	"micro-service-harness/internal/memory"
-	"micro-service-harness/internal/metrics"
-	"micro-service-harness/internal/project"
 	"os"
 
 	"path/filepath"
@@ -20,7 +20,7 @@ import (
 	"time"
 )
 
-const usage = "harness extension install|on|off|status|uninstall|detect | runtime [stack | gaps | auto on|off|run|status | discover [--json]|observe ID file TestName|repair ID|disable ID|audit] | guidance [history|retry|stats] | lifecycle [--trials|--trial NAME] [--json] | lifecycle keep TOKEN | audit [TURN] | guards [graph|reverse] [approve|disable ID] | health [--session ID] [--json] [--details] | weekly [--all|--current] | stats [--days N] [--cohort live|legacy|trial|all] [--trial NAME] [--json] [--details] [--advice] | trial NAME on|off|end | rate TURN KEY useful|false-positive|clear | policy FILE [--strict] | policy off | check | verify TURN | init [--apply] | doctor | uninstall | hook | memory similar | memory merge SOURCE TARGET | memory replay-semantic TURN | memory replay-trial TURN | memory list | memory scope project|template|global ID ... | memory mute|unmute ID | memory explain ID | memory approve|reject|disable|rollback ID | worker [--once] | evaluate FILE [--activate]"
+const usage = "harness extension install|on|off|status|uninstall|detect | runtime [stack | gaps | auto on|off|run|status | discover [--json]|observe ID file TestName|repair ID|disable ID|audit] | guidance [history|retry|stats] | lifecycle [--trials|--trial NAME] [--json] | lifecycle keep TOKEN | audit [TURN] | guards [graph|reverse] [approve|disable ID] | health [--session ID] [--json] [--details] | weekly [--all|--current] | stats [--days N] [--cohort live|legacy|trial|all] [--trial NAME] [--json] [--details] [--advice] | trial NAME on|off|end | rate TURN KEY useful|false-positive|clear | policy FILE [--strict] | policy auto|off|status|discover | check | verify TURN | init [--apply] | doctor | uninstall | hook | memory similar | memory merge SOURCE TARGET | memory replay-semantic TURN | memory replay-trial TURN | memory list | memory scope project|template|global ID ... | memory mute|unmute ID | memory explain ID | memory approve|reject|disable|rollback ID | worker [--once] | evaluate FILE [--activate]"
 
 func main() {
 	args := os.Args[1:]
@@ -100,6 +100,11 @@ func run(a []string) error {
 		var enabled bool
 		if err = db.QueryRow("SELECT enabled FROM projects WHERE root=?", e.Root).Scan(&enabled); err != nil || !enabled {
 			return nil
+		}
+		if e.Kind == "UserPromptSubmit" || e.Kind == "SessionStart" {
+			if er := check.Refresh(db.DB, e.Root, e.Dir, false); er != nil {
+				fmt.Fprintln(os.Stderr, "harness: mapping discovery unavailable:", er)
+			}
 		}
 		if e.Kind == "SessionStart" || e.Kind == "UserPromptSubmit" || e.Kind == "Stop" {
 			if er := db.Guidance(e.Root, e.Dir); er != nil {
@@ -290,6 +295,16 @@ func run(a []string) error {
 		n, err := hooks.Configure(root, filepath.Clean(exe), false, false)
 		fmt.Printf("root=%s executable=%s installed=%d/%d events=%v\nPreview only. Run init --apply to merge .codex/hooks.json\n", root, exe, n, len(hooks.Names), hooks.Names)
 		return err
+	}
+	if a[0] == "policy" && len(a) == 2 && a[1] == "discover" {
+		if project.Detect(root) == "" {
+			return errors.New("unrelated project")
+		}
+		p, er := check.Discover(root)
+		if er != nil {
+			return er
+		}
+		return json.NewEncoder(os.Stdout).Encode(p)
 	}
 	db, err := memory.Open(dir)
 	if err != nil {

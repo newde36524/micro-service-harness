@@ -6,8 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"micro-service-harness/internal/memory"
-	"micro-service-harness/internal/metrics"
+	"github.com/newde36524/micro-service-harness/internal/memory"
+	"github.com/newde36524/micro-service-harness/internal/metrics"
 	"os"
 	"regexp"
 	"strings"
@@ -20,12 +20,33 @@ func Configure(db *sql.DB, root string, args []string) error {
 
 // ConfigureAt validates physical files while storing policy under a stable project ID.
 func ConfigureAt(db *sql.DB, root, dir string, args []string) error {
+	if len(args) == 1 && args[0] == "auto" {
+		return Refresh(db, root, dir, true)
+	}
+	if len(args) == 1 && args[0] == "status" {
+		var body string
+		var strict bool
+		err := db.QueryRow("SELECT body,strict FROM profiles WHERE root=?", root).Scan(&body, &strict)
+		if errors.Is(err, sql.ErrNoRows) {
+			fmt.Println("auto: no active mapping")
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if body == "off" {
+			fmt.Println("off")
+			return nil
+		}
+		fmt.Printf("strict=%t %s\n", strict, body)
+		return nil
+	}
 	if len(args) == 1 && args[0] == "off" {
-		_, err := db.Exec("DELETE FROM profiles WHERE root=?", root)
+		_, err := db.Exec("INSERT OR REPLACE INTO profiles VALUES(?,'off',0)", root)
 		return err
 	}
 	if len(args) < 1 || len(args) > 2 || len(args) == 2 && args[1] != "--strict" {
-		return errors.New("policy FILE [--strict] | policy off")
+		return errors.New("policy FILE [--strict] | policy auto|off|status|discover")
 	}
 	data, err := os.ReadFile(args[0])
 	if err != nil {
@@ -34,6 +55,9 @@ func ConfigureAt(db *sql.DB, root, dir string, args []string) error {
 	p, err := Parse(data)
 	if err != nil {
 		return err
+	}
+	if p.Auto || len(p.Sources) > 0 || len(p.Unresolved) > 0 {
+		return errors.New("automatic fields are reserved")
 	}
 	if _, err = capture(dir, p); err != nil {
 		return err
@@ -75,6 +99,9 @@ func Handle(ctx context.Context, db *sql.DB, e memory.Event) (Response, error) {
 	}
 	if err != nil {
 		return r, err
+	}
+	if body == "off" {
+		return r, nil
 	}
 	p, err := Parse([]byte(body))
 	if err != nil {
@@ -150,6 +177,10 @@ func Handle(ctx context.Context, db *sql.DB, e memory.Event) (Response, error) {
 	if t.Tracking.Fatal == interrupted {
 		return r, nil
 	}
+	if e.Kind == "Stop" && !p.current(dir) {
+		t.Uncertain = true
+		t.Tracking.Fatal = "mapping changed; start a new turn"
+	}
 	if prev != body {
 		t.Uncertain = true
 		t.Tracking.Fatal = "policy changed"
@@ -180,6 +211,9 @@ func Handle(ctx context.Context, db *sql.DB, e memory.Event) (Response, error) {
 	switch e.Kind {
 	case "PreToolUse":
 	case "PostToolUse":
+		if p.Auto && changed && !t.Skip && !t.Uncertain && len(packages(scoped, t.Base, now)) > 0 {
+			r.Reason = fmt.Sprintf("自动发现契约关联的 Go 包，当前仅报告。如任务允许测试，可在项目根目录运行 %s verify %s。", shellArg(os.Args[0]), shellArg(key))
+		}
 		if strict && !t.Skip && !t.Uncertain && len(packages(scoped, t.Base, now)) > 0 {
 			var attempt int64
 			var result, hash string
@@ -234,6 +268,8 @@ func Handle(ctx context.Context, db *sql.DB, e memory.Event) (Response, error) {
 	}
 	return r, tx.Commit()
 }
+
+func shellArg(s string) string { return "'" + strings.ReplaceAll(s, "'", "'\\''") + "'" }
 
 // guidance delegates tests to Codex under its existing tool permissions.
 func guidance(turn string, failed bool) string {

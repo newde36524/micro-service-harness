@@ -2,7 +2,7 @@ package memory
 
 import (
 	"fmt"
-	"micro-service-harness/internal/metrics"
+	"github.com/newde36524/micro-service-harness/internal/metrics"
 	"strings"
 	"testing"
 	"time"

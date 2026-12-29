@@ -3,7 +3,7 @@ package main
 import (
 	"database/sql"
 	"fmt"
-	"micro-service-harness/internal/metrics"
+	"github.com/newde36524/micro-service-harness/internal/metrics"
 	"strings"
 	"time"
 )

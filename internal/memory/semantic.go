@@ -10,7 +10,7 @@ import (
 	"sort"
 	"strings"
 
-	"micro-service-harness/internal/metrics"
+	"github.com/newde36524/micro-service-harness/internal/metrics"
 )
 
 const semanticSchema = `

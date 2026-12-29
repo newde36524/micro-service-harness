@@ -29,7 +29,8 @@ func evaluate(p Profile, t task, now snapshot, result, hash string) (string, boo
 		return "skipped", false
 	}
 	scoped, notes, receipt := t.scope(p, now)
-	for gen, src := range p.Generated {
+	for gen := range p.Generated {
+		src := p.sourceFor(gen, t.Base, now, t.Tracking.Problems)
 		if t.Base[gen] == now[gen] {
 			continue
 		}
@@ -93,6 +94,9 @@ func VerifyAt(db *sql.DB, root, dir, key string) error {
 	if err != nil {
 		return err
 	}
+	if !p.current(dir) {
+		return errors.New("mapping changed; start a new turn")
+	}
 	before, err := capture(dir, p)
 	if err != nil {
 		return err
@@ -129,7 +133,7 @@ func VerifyAt(db *sql.DB, root, dir, key string) error {
 	if err != nil {
 		return err
 	}
-	if digest(after) != digest(before) {
+	if digest(after) != digest(before) || !p.current(dir) {
 		return errors.New("files changed during tests; rerun verify")
 	}
 	tx, err := db.Begin()
