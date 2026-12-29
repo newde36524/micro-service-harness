@@ -62,12 +62,12 @@ def version(binary):
 
 
 def find_root(start):
-    """Only an explicit Skill invocation selects the closest Go project."""
+    """Only an explicit Skill invocation selects the closest project."""
     start = start.resolve(strict=True)
     for parent in (start, *start.parents):
         if parent == parent.parent:
             break
-        for marker in ("go.mod", "go.work"):
+        for marker in ("go.mod", "go.work", "package.json", "pyproject.toml", "requirements.txt", "Cargo.toml", "pom.xml", "build.gradle", "build.gradle.kts", "composer.json", "Gemfile", "mix.exs", "pubspec.yaml", "Package.swift", "CMakeLists.txt"):
             f = parent / marker
             if f.is_file() and not f.is_symlink():
                 return parent, marker
@@ -76,8 +76,8 @@ def find_root(start):
 
 def supports_registration(binary):
     usage = subprocess.run([str(binary)], capture_output=True, text=True, timeout=10)
-    if "harness register [PATH]" not in usage.stderr:
-        sys.exit("当前程序不支持路径注册。请先升级到 M12 或更高版本，未注册项目。")
+    if "harness register [PATH] | stack |" not in usage.stderr:
+        sys.exit("当前程序不支持技术栈隔离。请先升级到 M13 或更高版本，未注册项目。")
 
 
 def register(binary, root):
@@ -88,15 +88,17 @@ def register(binary, root):
     if not receipt.startswith("registered=") or receipt != detected:
         sys.exit("注册回读不一致，请检查 harness projects。")
     print(receipt)
-    print("映射状态", run(str(binary), "policy", "status").split(" ", 1)[0])
+    print("技术栈", run(str(binary), "stack"))
+    if (root / "go.mod").is_file():
+        print("映射状态", run(str(binary), "policy", "status").split(" ", 1)[0])
 
 
 def main():
     root, marker = find_root(Path.cwd())
     if root:
-        print(f"Go 工程根目录 {root}（依据 {marker}）", flush=True)
+        print(f"工程根目录 {root}（依据 {marker}）", flush=True)
     else:
-        print("未找到 Go 工程，仅检查或安装用户级扩展。", flush=True)
+        print("未找到工程，仅检查或安装用户级扩展。", flush=True)
     if sys.platform not in ("darwin", "linux"):
         sys.exit("此安装流程仅支持 macOS 和 Linux。")
     for tool in ("go", "codex"):
@@ -129,10 +131,25 @@ def main():
         release = version(binary)
     else:
         with tempfile.TemporaryDirectory(dir=binary.parent) as tmp:
-            subprocess.run(["go", "install", PACKAGE + "@latest"], cwd=tmp,
+            source = Path(__file__).resolve().parents[1] / "assets" / "source"
+            if source.is_dir():
+                print("从 Skill 随附的 Harness 源码编译，使用 go.sum 校验依赖。", flush=True)
+                command = ["go", "install", "-mod=readonly", "-buildvcs=false", "./cmd/harness"]
+                cwd = source
+            else:
+                command = ["go", "install", PACKAGE + "@latest"]
+                cwd = tmp
+            subprocess.run(command, cwd=cwd,
                            env=dict(env, GOBIN=tmp), check=True, timeout=600)
             built = Path(tmp) / "harness"
             release = version(built)
+            if not source.is_dir() and release.startswith(("v1.0.", "v1.1.")):
+                print("代理仍返回旧版本，重试 v1.2.0。", flush=True)
+                subprocess.run(["go", "install", PACKAGE + "@v1.2.0"], cwd=tmp,
+                               env=dict(env, GOBIN=tmp), check=True, timeout=600)
+                release = version(built)
+                if release != "v1.2.0":
+                    sys.exit("安装版本核验失败，未配置 Hooks。")
             supports_registration(built)
             os.link(built, binary)
     if configured(config) or paused.exists():

@@ -85,7 +85,8 @@ func Open(dir string) (*Store, error) {
 		db.Close()
 		return nil, err
 	}
-	if _, err = db.Exec(branchSchema + autoTestSchema + metrics.RuntimeSchema + normSchema + guidanceSchema + graphSchema + dynamicSchema + opportunitySchema + lifecycleSchema + auditSchema + guardSchema + semanticSchema + inductionSchema + metrics.EvidenceSchema + `CREATE TABLE IF NOT EXISTS m12_paths(path TEXT PRIMARY KEY,project TEXT UNIQUE NOT NULL,registered INTEGER NOT NULL DEFAULT 1);
+	if _, err = db.Exec(branchSchema + autoTestSchema + metrics.RuntimeSchema + normSchema + guidanceSchema + graphSchema + dynamicSchema + opportunitySchema + lifecycleSchema + auditSchema + guardSchema + semanticSchema + inductionSchema + metrics.EvidenceSchema + `CREATE TABLE IF NOT EXISTS m13_stack(project TEXT PRIMARY KEY,language TEXT NOT NULL,framework TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS m12_paths(path TEXT PRIMARY KEY,project TEXT UNIQUE NOT NULL,registered INTEGER NOT NULL DEFAULT 1);
 CREATE TABLE IF NOT EXISTS m104_writers(root TEXT,path TEXT,session TEXT,turn TEXT,ref TEXT,conflict INTEGER DEFAULT 0,created INTEGER DEFAULT(unixepoch()),PRIMARY KEY(root,path,session,turn,ref));
 CREATE TABLE IF NOT EXISTS weekly(root TEXT,until INTEGER,body TEXT,PRIMARY KEY(root,until));
 CREATE TABLE IF NOT EXISTS delivered(root TEXT PRIMARY KEY,until INTEGER);

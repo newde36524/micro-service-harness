@@ -17,14 +17,19 @@ CREATE TABLE IF NOT EXISTS muted(root TEXT,rule TEXT,PRIMARY KEY(root,rule));
 PRAGMA user_version=4;`
 
 // visible uses the same resolution for listing and injection. Local rules win,
-// followed by exact template version, then global. Pending cards do not mask active rules.
+// followed by exact template version, framework, language, then global. Pending cards do not mask active rules.
 const visible = `WITH visible AS (
  SELECT r.*,coalesce(s.owner,'project') AS scope,
- CASE WHEN s.owner IS NULL THEN 0 WHEN s.owner='global' THEN 2 ELSE 1 END AS priority,
+ CASE WHEN s.owner IS NULL THEN 0 WHEN s.owner LIKE 'template:%' THEN 1 WHEN s.owner LIKE 'framework:%' THEN 2 WHEN s.owner LIKE 'language:%' THEN 3 ELSE 4 END AS priority,
  EXISTS(SELECT 1 FROM muted m WHERE m.root=?1 AND m.rule=r.id) AS muted
- FROM rules r LEFT JOIN sharing s ON s.rule=r.id
+ FROM rules r LEFT JOIN sharing s ON s.rule=r.id AND (
+ s.owner='global'
+ OR EXISTS(SELECT 1 FROM m13_stack JOIN identities USING(project) WHERE project=r.root
+ AND s.owner IN ('template:'||template,'language:'||language,'framework:'||framework)))
  WHERE (s.owner IS NULL AND r.root=?1) OR s.owner='global'
- OR s.owner=(SELECT 'template:'||template FROM identities WHERE project=?1 AND template!='')
+ OR s.owner=(SELECT 'template:'||template FROM identities JOIN m13_stack USING(project) WHERE project=?1 AND template!='')
+ OR s.owner=(SELECT 'language:'||language FROM m13_stack WHERE project=?1 AND language!='')
+ OR s.owner=(SELECT 'framework:'||framework FROM m13_stack WHERE project=?1 AND framework!='')
 )`
 
 func resolveRule(tx *sql.Tx, root, key string) (string, int, error) {
@@ -37,7 +42,7 @@ func resolveRule(tx *sql.Tx, root, key string) (string, int, error) {
 // Scope atomically moves a set of active, locally owned rules between approved scopes.
 func (s *Store) Scope(root, target string, ids []string) error {
 	if len(ids) == 0 {
-		return errors.New("memory scope project|template|global ID ...")
+		return errors.New("memory scope project|template|framework|language|global ID ...")
 	}
 	tx, err := s.Begin()
 	if err != nil {
@@ -46,9 +51,15 @@ func (s *Store) Scope(root, target string, ids []string) error {
 	defer tx.Rollback()
 	owner := target
 	switch target {
+	case "language", "framework":
+		var name string
+		if err = tx.QueryRow("SELECT "+target+" FROM m13_stack WHERE project=?", root).Scan(&name); err != nil || name == "" {
+			return errors.New("no detected " + target + " for this project")
+		}
+		owner = target + ":" + name
 	case "template":
 		var family string
-		if err = tx.QueryRow("SELECT template FROM identities WHERE project=?", root).Scan(&family); err != nil || family == "" {
+		if err = tx.QueryRow("SELECT template FROM identities JOIN m13_stack USING(project) WHERE project=?", root).Scan(&family); err != nil || family == "" {
 			return errors.New("project has no template binding")
 		}
 		owner = "template:" + family

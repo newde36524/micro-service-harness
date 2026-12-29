@@ -56,7 +56,7 @@ func TestInheritedRecall(t *testing.T) {
 	if err = db.QueryRow("SELECT id FROM rules WHERE root=?", parent).Scan(&id); err != nil {
 		t.Fatal(err)
 	}
-	if err = run([]string{"memory", "scope", "template", id}); err != nil {
+	if err = run([]string{"memory", "scope", "language", id}); err != nil {
 		t.Fatal(err)
 	}
 	child := initProject(filepath.Join(home, "child"))

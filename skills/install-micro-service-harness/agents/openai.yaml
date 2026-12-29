@@ -1,4 +1,4 @@
 interface:
   display_name: "安装 Micro Service Harness"
-  short_description: "安装 Harness 并自动注册当前 Go 工程，支持无 Git 的模板副本"
-  default_prompt: "使用 $install-micro-service-harness 安装用户级扩展并注册当前 Go 项目。"
+  short_description: "安装 Harness 并自动注册当前工程，支持无 Git 的模板副本"
+  default_prompt: "使用 $install-micro-service-harness 安装用户级扩展并注册当前项目。"

@@ -74,8 +74,8 @@ func registration(db *sql.DB, cwd string, a []string) error {
 		return err
 	}
 	fmt.Printf("registered=%s root=%s template=%s\n", p.Key, p.Path, p.Template)
-	if _, er := os.Stat(filepath.Join(p.Path, "go.mod")); er == nil {
-		if er = check.Refresh(db, p.Key, p.Path, false); er != nil {
+	if p.GoModule {
+		if er := check.Refresh(db, p.Key, p.Path, false); er != nil {
 			fmt.Fprintln(os.Stderr, "mapping unavailable:", er)
 		}
 	}

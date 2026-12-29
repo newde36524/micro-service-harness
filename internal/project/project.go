@@ -14,7 +14,10 @@ import (
 
 const Family = "go-zero-microservice@1"
 
-type Identity struct{ Key, Path, Template string }
+type Identity struct {
+	Key, Path, Template string
+	GoModule            bool
+}
 
 var ErrUnregistered = errors.New("unregistered project: run harness register in the intended Go project")
 
@@ -38,7 +41,7 @@ func Physical(dir string) (string, error) {
 	return path, nil
 }
 func boundary(dir string) bool {
-	for _, name := range []string{"go.mod", "go.work"} {
+	for _, name := range markers {
 		if info, err := os.Lstat(filepath.Join(dir, name)); err == nil && info.Mode().IsRegular() {
 			return true
 		}
@@ -57,7 +60,7 @@ func FindRoot(dir string) (string, error) {
 			return path, nil
 		}
 	}
-	return "", errors.New("no go.mod or go.work above the current directory")
+	return "", errors.New("no recognized project manifest above the current directory")
 }
 
 // Registered checks the local index without running database migrations or
@@ -69,14 +72,14 @@ func Registered(state, dir string) bool {
 		return false
 	}
 	defer db.Close()
-	_, err = Lookup(db, dir)
+	_, err = lookup(db, dir)
 	return err == nil
 }
 
 // Register reuses a unique legacy path only on an explicit request. A new clone
 // at a different location never inherits project-specific grants.
 func Register(db *sql.DB, dir string) (Identity, error) {
-	p := Identity{Template: Family}
+	var p Identity
 	var err error
 	if p.Path, err = Physical(dir); err != nil {
 		return p, err
@@ -113,7 +116,13 @@ func Register(db *sql.DB, dir string) (Identity, error) {
 	} else if err != nil {
 		return p, err
 	}
-	if err = tx.QueryRow("SELECT template FROM identities WHERE project=?", p.Key).Scan(&p.Template); err != nil {
+	stack, err := Detect(p.Path)
+	if err != nil {
+		return p, err
+	}
+	p.Template = stack.Template
+	p.GoModule = stack.hasModule()
+	if err = bind(tx, p, stack); err != nil {
 		return p, err
 	}
 	var disabled bool
@@ -135,6 +144,13 @@ func Register(db *sql.DB, dir string) (Identity, error) {
 // Lookup stops at the closest binding, including disabled ones. A nested,
 // unregistered module cannot inherit its parent's access.
 func Lookup(db *sql.DB, dir string) (Identity, error) {
+	p, err := lookup(db, dir)
+	if err != nil {
+		return p, err
+	}
+	return refresh(db, p)
+}
+func lookup(db *sql.DB, dir string) (Identity, error) {
 	var p Identity
 	path, err := Physical(dir)
 	if err != nil {
@@ -221,6 +237,13 @@ func Move(db *sql.DB, old, next string) error {
 		return err
 	}
 	if _, err = tx.Exec("DELETE FROM m86_auto WHERE root=?", key); err != nil {
+		return err
+	}
+	stack, err := Detect(next)
+	if err != nil {
+		return err
+	}
+	if err = bind(tx, Identity{Key: key, Path: next}, stack); err != nil {
 		return err
 	}
 	return tx.Commit()

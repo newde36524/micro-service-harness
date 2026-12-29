@@ -20,7 +20,7 @@ import (
 	"time"
 )
 
-const usage = "harness register [PATH] | unregister [PATH] | projects [enable PATH | disable PATH | move OLD NEW] | extension install|on|off|status|uninstall|detect | runtime [stack | gaps | auto on|off|run|status | discover [--json]|observe ID file TestName|repair ID|disable ID|audit] | guidance [history|retry|stats] | lifecycle [--trials|--trial NAME] [--json] | lifecycle keep TOKEN | audit [TURN] | guards [graph|reverse] [approve|disable ID] | health [--session ID] [--json] [--details] | weekly [--all|--current] | stats [--days N] [--cohort live|legacy|trial|all] [--trial NAME] [--json] [--details] [--advice] | trial NAME on|off|end | rate TURN KEY useful|false-positive|clear | policy FILE [--strict] | policy auto|off|status|discover | check | verify TURN | init [--apply] | doctor | uninstall | hook | memory similar | memory merge SOURCE TARGET | memory replay-semantic TURN | memory replay-trial TURN | memory list | memory scope project|template|global ID ... | memory mute|unmute ID | memory explain ID | memory approve|reject|disable|rollback ID | worker [--once] | evaluate FILE [--activate]"
+const usage = "harness register [PATH] | stack | unregister [PATH] | projects [enable PATH | disable PATH | move OLD NEW] | extension install|on|off|status|uninstall|detect | runtime [stack | gaps | auto on|off|run|status | discover [--json]|observe ID file TestName|repair ID|disable ID|audit] | guidance [history|retry|stats] | lifecycle [--trials|--trial NAME] [--json] | lifecycle keep TOKEN | audit [TURN] | guards [graph|reverse] [approve|disable ID] | health [--session ID] [--json] [--details] | weekly [--all|--current] | stats [--days N] [--cohort live|legacy|trial|all] [--trial NAME] [--json] [--details] [--advice] | trial NAME on|off|end | rate TURN KEY useful|false-positive|clear | policy FILE [--strict] | policy auto|off|status|discover | check | verify TURN | init [--apply] | doctor | uninstall | hook | memory similar | memory merge SOURCE TARGET | memory replay-semantic TURN | memory replay-trial TURN | memory list | memory scope project|template|framework|language|global ID ... | memory mute|unmute ID | memory explain ID | memory approve|reject|disable|rollback ID | worker [--once] | evaluate FILE [--activate]"
 
 func main() {
 	args := os.Args[1:]
@@ -106,7 +106,7 @@ func run(a []string) error {
 		if err != nil {
 			return err
 		}
-		if e.Kind == "SessionStart" || e.Kind == "UserPromptSubmit" || e.Kind == "Stop" && strings.Contains(e.Last, "HARNESS81|") {
+		if identity.GoModule && (e.Kind == "SessionStart" || e.Kind == "UserPromptSubmit" || e.Kind == "Stop" && strings.Contains(e.Last, "HARNESS81|")) {
 			if e.Kind == "Stop" {
 				_ = queueDiscovery(db, e.Root, e.Dir)
 			}
@@ -123,7 +123,11 @@ func run(a []string) error {
 			}
 		}
 		if e.Kind == "UserPromptSubmit" || e.Kind == "PreToolUse" || e.Kind == "PostToolUse" || e.Kind == "Stop" {
-			resp, checkErr := check.Handle(ctx, db.DB, e)
+			var resp check.Response
+			var checkErr error
+			if identity.GoModule {
+				resp, checkErr = check.Handle(ctx, db.DB, e)
+			}
 			if checkErr != nil {
 				fmt.Fprintln(os.Stderr, "harness self-check unavailable")
 			}
@@ -141,7 +145,7 @@ func run(a []string) error {
 				}
 				return err
 			}
-			if e.Kind == "Stop" && checkErr == nil {
+			if identity.GoModule && e.Kind == "Stop" && checkErr == nil {
 				reason, note, gateErr := db.GuardStop(ctx, e, resp.Decision == "block")
 				if gateErr != nil {
 					fmt.Fprintln(os.Stderr, "harness: semantic recheck unavailable")
@@ -172,7 +176,7 @@ func run(a []string) error {
 					}
 				}
 			}
-			if e.Kind == "Stop" && checkErr == nil && resp.Decision != "block" {
+			if identity.GoModule && e.Kind == "Stop" && checkErr == nil && resp.Decision != "block" {
 				reason, note, er := db.BranchStop(e)
 				if strings.HasPrefix(note, "[harness-m9]") && er == nil {
 					if er = startStack(db, e); er != nil {
@@ -300,6 +304,16 @@ func run(a []string) error {
 		return err
 	}
 	root, dirPath := identity.Key, identity.Path
+	if a[0] == "stack" {
+		stack, er := project.Detect(dirPath)
+		if er != nil {
+			return er
+		}
+		return json.NewEncoder(os.Stdout).Encode(stack)
+	}
+	if !identity.GoModule && (a[0] == "stack-worker" || a[0] == "runtime" || a[0] == "verify" || a[0] == "policy" && !(len(a) == 2 && (a[1] == "off" || a[1] == "status"))) {
+		return errors.New("this check requires a Go module; use harness stack for general project detection")
+	}
 	if a[0] == "policy" && len(a) == 2 && a[1] == "discover" {
 		p, er := check.Discover(dirPath)
 		if er != nil {
@@ -518,7 +532,7 @@ func run(a []string) error {
 					}
 				}
 			}
-			if err = db.Review(root, a[2], a[1]); err == nil && a[1] == "approve" {
+			if err = db.Review(root, a[2], a[1]); err == nil && a[1] == "approve" && identity.GoModule {
 				if er := db.Discover(root, dirPath, a[2], false); er != nil {
 					fmt.Fprintln(os.Stderr, "测试推荐失败", er)
 				}

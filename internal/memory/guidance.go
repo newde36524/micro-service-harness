@@ -33,7 +33,7 @@ func (s *Store) Guidance(root, dir string) error {
 	}
 	var matches []source
 	var pending []normSource
-	for _, name := range []string{"AGENTS.md", "docs/development/go.md", "docs/development/rpc.md", "docs/development/async-tasks.md", "docs/development/database.md", "docs/development/http-api.md", "docs/development/git-commit.md", "docs/development/local-dev.md"} {
+	for _, name := range []string{"AGENTS.md", "CONTRIBUTING.md", ".github/CONTRIBUTING.md", "docs/CONTRIBUTING.md", "docs/development/python.md", "docs/development/javascript.md", "docs/development/typescript.md", "docs/development/java.md", "docs/development/rust.md", "docs/development/go.md", "docs/development/rpc.md", "docs/development/async-tasks.md", "docs/development/database.md", "docs/development/http-api.md", "docs/development/git-commit.md", "docs/development/local-dev.md"} {
 		fi, er := fs.Lstat(name)
 		if er != nil || !fi.Mode().IsRegular() || fi.Size() > 128<<10 {
 			continue
