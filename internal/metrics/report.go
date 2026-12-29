@@ -291,6 +291,7 @@ type Effect struct {
 	FirstShown, FirstOther, FalsePositive, Recurrence RateValue
 }
 type Summary struct {
+	Daily                                                                    map[string]Daily
 	Runtime                                                                  BusinessQuality
 	Documents                                                                DocumentQuality
 	Dynamic                                                                  DynamicSummary
@@ -308,7 +309,7 @@ type Summary struct {
 // summarize counts one outcome per task and one exposure per rule. Recurrence
 // requires a prior observed error and a comparable, assessable opportunity.
 func summarize(tasks []*Task, lo, hi int64) Summary {
-	s := Summary{Effects: map[string]*Effect{}}
+	s := Summary{Daily: map[string]Daily{}, Effects: map[string]*Effect{}}
 	prior := map[string]bool{}
 	seen := map[string]bool{}
 	for _, t := range tasks {
@@ -318,6 +319,7 @@ func summarize(tasks []*Task, lo, hi int64) Summary {
 		include := t.Started >= lo
 		if include {
 			s.Quality.observe(t.Collection)
+			s.daily(t)
 		}
 		if c := t.Collection; c != nil && (c.Origin == "auxiliary" || c.Origin == "likely_auxiliary" || c.State == "missing_input" || c.State == "interrupted" || c.State == "shutdown") {
 			continue
@@ -546,6 +548,7 @@ func Report(db *sql.DB, root string, args []string, w io.Writer) error {
 		s.Runtime.print(w, title)
 		s.Dynamic.print(w, title)
 		qualityLine(w, s.Quality)
+		s.dailyLines(w, title)
 		keys := []string{}
 		for k := range s.Effects {
 			keys = append(keys, k)

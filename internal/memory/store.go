@@ -167,7 +167,7 @@ func (s *Store) RecordHook(ctx context.Context, input *Event) (string, error) {
 	}
 	if e.Kind == "SessionStart" {
 		_, _ = tx.Exec("DELETE FROM m88_turns WHERE created<unixepoch()-86400")
-		for _, table := range []string{"events", "turns", "applications", "feedback", "checks", "reports", "jobs", "observations", "m6_changes", "m6_focus", "m6_tools"} {
+		for _, table := range []string{"m14_filtered", "events", "turns", "applications", "feedback", "checks", "reports", "jobs", "observations", "m6_changes", "m6_focus", "m6_tools"} {
 			if _, err = tx.Exec("DELETE FROM "+table+" WHERE created<?", time.Now().Add(-14*24*time.Hour).Unix()); err != nil {
 				return "", err
 			}
@@ -195,6 +195,9 @@ func (s *Store) RecordHook(ctx context.Context, input *Event) (string, error) {
 		}
 		if repeat {
 			return "", tx.Commit()
+		}
+		if err = scoreRetest(tx, e); err != nil {
+			return "", err
 		}
 		if err = finishNorm(tx, e); err != nil {
 			return "", err

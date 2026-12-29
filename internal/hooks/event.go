@@ -3,8 +3,8 @@ package hooks
 import (
 	"encoding/json"
 	"fmt"
-	"io"
 	"github.com/newde36524/micro-service-harness/internal/memory"
+	"io"
 	"regexp"
 	"slices"
 	"strings"
@@ -78,14 +78,21 @@ func Decode(r io.Reader) (memory.Event, error) {
 			e.Summary = "edit"
 		case "apply_patch":
 			e.Summary = "patch"
-		case "Bash":
+		case "Bash", "exec_command", "shell_command":
 			e.Summary = "shell"
-			var arg struct{ Command string }
+			var arg struct{ Command, Cmd string }
 			_ = json.Unmarshal(i.Args, &arg)
-			if strings.HasPrefix(strings.TrimSpace(arg.Command), "golangci-lint run ") && strings.Contains(arg.Command, "--fix") {
+			cmd := strings.TrimSpace(arg.Command)
+			if cmd == "" {
+				cmd = strings.TrimSpace(arg.Cmd)
+			}
+			if strings.ContainsAny(cmd, ";&|<>$`\n") {
+				cmd = ""
+			}
+			if strings.HasPrefix(cmd, "golangci-lint run ") && strings.Contains(" "+cmd+" ", " --fix ") || strings.HasPrefix(cmd, "gofmt -w ") || cmd == "make lint" {
 				e.Summary = "lint-fix"
 			}
-			if strings.HasPrefix(strings.TrimSpace(arg.Command), "go test ") {
+			if cmd == "go test" || strings.HasPrefix(cmd, "go test ") {
 				e.Summary = "go-test"
 			}
 		}

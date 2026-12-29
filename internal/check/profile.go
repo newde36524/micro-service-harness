@@ -79,6 +79,10 @@ func Parse(data []byte) (Profile, error) {
 
 type snapshot map[string]string
 
+// Only omit runtime logs found through directory traversal. Directly
+// configured paths still go through visit, including explicit log watches.
+var runtimeLog = regexp.MustCompile(`[.]log(?:[.-][0-9][0-9.-]*)?(?:[.]gz)?$`)
+
 // capture hashes the worktree as seen by Go, including preexisting edits and new files.
 // os.Root confines reads. A missing file has a different digest from an empty file.
 func capture(root string, p Profile) (snapshot, error) {
@@ -95,7 +99,7 @@ func capture(root string, p Profile) (snapshot, error) {
 			return nil
 		}
 		if len(out) >= 1024 {
-			return errors.New("snapshot limit")
+			return errors.New("snapshot entry limit")
 		}
 		info, err := fs.Lstat(path)
 		if os.IsNotExist(err) {
@@ -111,13 +115,16 @@ func capture(root string, p Profile) (snapshot, error) {
 			if err != nil {
 				return err
 			}
-			list, err := dir.ReadDir(1025)
+			list, err := dir.ReadDir(4097)
 			dir.Close()
 			if err != nil && err != io.EOF {
 				return err
 			}
+			if len(list) > 4096 {
+				return errors.New("snapshot directory limit")
+			}
 			for _, entry := range list {
-				if entry.Name() == ".git" {
+				if entry.Name() == ".git" || (filepath.Base(path) == "logs" && entry.Type().IsRegular() && runtimeLog.MatchString(entry.Name())) {
 					continue
 				}
 				if err = visit(filepath.Join(path, entry.Name())); err != nil {
@@ -141,7 +148,7 @@ func capture(root string, p Profile) (snapshot, error) {
 		}
 		budget -= n
 		if budget < 0 {
-			return errors.New("snapshot limit")
+			return errors.New("snapshot byte limit")
 		}
 		out[path] = fmt.Sprintf("%x", h.Sum(nil))
 		return nil
@@ -212,4 +219,19 @@ func packages(p Profile, base, now snapshot) []string {
 	}
 	sort.Strings(out)
 	return out
+}
+
+// Never persist filesystem error strings, which can contain sensitive paths.
+func snapshotReason(err error) string {
+	switch err.Error() {
+	case "snapshot byte limit", "snapshot entry limit", "snapshot directory limit", "unsafe file", "snapshot limit":
+		return err.Error()
+	}
+	if os.IsNotExist(err) {
+		return "missing path"
+	}
+	if os.IsPermission(err) {
+		return "permission denied"
+	}
+	return "read error"
 }

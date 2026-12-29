@@ -91,6 +91,8 @@ func TestPromotionGuards(t *testing.T) {
 		"INSERT INTO cards(rule,status) VALUES('r','candidate')",
 		"INSERT INTO jobs(event,root,session,key,signal,state) VALUES(1,'a','s','generated.edit_source','omission','linked'),(2,'a','s','generated.edit_source','omission','linked')",
 		"INSERT INTO observations(event,rule) VALUES(1,'r'),(2,'r')",
+		"UPDATE jobs SET turn=cast(event AS TEXT)",
+		"INSERT INTO m5_tasks(root,turn,cohort) VALUES('a','1','live'),('a','2','trial')",
 	} {
 		if _, err := db.Exec(q); err != nil {
 			t.Fatal(err)
@@ -124,6 +126,10 @@ func TestPromotionGuards(t *testing.T) {
 	}
 	check(0)
 	if _, err := db.Exec("UPDATE observations SET repair=9 WHERE event=1"); err != nil {
+		t.Fatal(err)
+	}
+	check(0)
+	if _, err := db.Exec("UPDATE m5_tasks SET cohort='live' WHERE turn='2'"); err != nil {
 		t.Fatal(err)
 	}
 	check(1)

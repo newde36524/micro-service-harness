@@ -60,7 +60,9 @@ Codex 桌面端或 CLI
 
 ### 可选：让 Codex 安装
 
-macOS 和 Linux 用户请下载 [v1.2.0 安装 Skill](https://github.com/newde36524/micro-service-harness/releases/download/v1.2.0/install-micro-service-harness.zip)，解压到 `${CODEX_HOME:-$HOME/.codex}/skills/`，保留 `install-micro-service-harness` 目录。需要 Python 3、Go 和 Codex CLI。
+如需 M14，请下载 [main 分支 Skill 安装包](https://raw.githubusercontent.com/newde36524/micro-service-harness/main/dist/install-micro-service-harness.zip)。首次安装编译包内源码，已有程序会复用。此包随主分支更新，M14 未单独打标签，使用 `@latest` 仍会获取已发布版本。
+
+如需固定发布版，macOS 和 Linux 用户请下载 [v1.2.0 安装 Skill](https://github.com/newde36524/micro-service-harness/releases/download/v1.2.0/install-micro-service-harness.zip)，解压到 `${CODEX_HOME:-$HOME/.codex}/skills/`，保留 `install-micro-service-harness` 目录。需要 Python 3、Go 和 Codex CLI。
 
 首次安装通过 `go install` 获取 `@latest`。若代理仍返回 v1.0.x 或 v1.1.x，脚本会重试 v1.2.0。另有[随附源码包](https://github.com/newde36524/micro-service-harness/releases/download/v1.2.0/install-micro-service-harness-source-v1.2.0.zip)，固定编译该版源码，仍需下载或缓存 Go 依赖。两种安装包二选一，切换时请整体替换技能目录，避免残留旧源码。两者均不会覆盖已安装的程序。
 
@@ -216,6 +218,7 @@ harness policy status     # 查看当前生效的策略和严格模式状态
 <details>
 <summary>按版本查阅全部专题文档</summary>
 
+- [M14 日常开发有效性与经验治理](docs/m14.md)
 - [M13 技术栈识别与经验隔离](docs/m13.md)
 - [M12 路径注册和无 Git 项目](docs/m12.md)
 - [M11 安装和自动发现](docs/m11.md)

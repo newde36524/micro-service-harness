@@ -115,10 +115,17 @@ func Infer(before, after Facts, field string) (Proposal, bool) {
 	return p, before.Kind == after.Kind && before.PathID != "" && before.PathID == after.PathID && before.Digest != after.Digest && before.Fields[field] != "" && before.Fields[field] != p.Value && p.Advice() != ""
 }
 
+// JSON responses, tool schemas and examples are not project file edits.
+var jsonFile = regexp.MustCompile(`(?:[a-z0-9_./-]+[.]json(?:$|[^a-z0-9_])|json[ ]*(?:文件|配置|清单|文档|file|config)|(?:文件|配置)[ ]*(?:为|成)?[ ]*json)`)
+var responseOnly = regexp.MustCompile(`(?:仅|只)(?:需)?(?:输出|返回|回复)|json only|response_format|output schema|response schema`)
+
 // Matches requires an editing request in the same format. A task-specific
 // property instruction wins over a recommendation.
 func (p Proposal) Matches(prompt string) bool {
 	s := strings.ToLower(prompt)
+	if p.Kind == "json" && (!jsonFile.MatchString(s) || responseOnly.MatchString(s)) {
+		return false
+	}
 	if p.Field == "indent" && (strings.Contains(s, "单行") || strings.Contains(s, "压缩") || widthRE.MatchString(s)) {
 		return false
 	}

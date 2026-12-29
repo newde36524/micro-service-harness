@@ -15,9 +15,22 @@ var signals = map[string]func(string) bool{
 	"contract.verify_consumers": rx("(?i)(rpc|接口契约).{0,80}(验证|测试|覆盖).{0,24}调用方").MatchString,
 	"generated.edit_source":     rx("(先改|修改|更新|注释放在).{0,12}源定义.{0,60}(生成|同步)").MatchString,
 	"go.retest_after_fix":       rx("自动修复.{0,30}(重新测试|重跑测试|重新运行.{0,6}测试)").MatchString,
-	"retry.idempotency":         rx("(重试|重复消费|重投).{0,50}幂等").MatchString,
+	"retry.idempotency":         rx("(重试|重复消费|重投|重复投递).{0,50}(幂等|去重|重复执行)|(?:写入|任务|消费|操作)(?:应|必须|需要)(?:能|可)?(?:安全)?(?:处理|支持|容忍)重复执行|(?:写入|消费|重试).{0,28}(?:需|应|必须).{0,8}幂等标识").MatchString,
 }
-var ambiguous = rx("无需|不必|不需要|不用|不应|不再|禁止|忽略|例如|假设|不验证|不测试|不要求|避免幂等")
+var ambiguous = rx("无需|不必|不支持|不能|不得|不需要|不用|不应|不再|禁止|忽略|例如|假设|不验证|不测试|不要求|避免幂等")
+
+// A separate warning later in the paragraph must not negate the requirement.
+func positiveSignal(line string, match func(string) bool) bool {
+	if strings.HasPrefix(line, "例如") || strings.HasPrefix(line, "假设") {
+		return false
+	}
+	for _, sentence := range strings.Split(line, "。") {
+		if !ambiguous.MatchString(sentence) && match(sentence) {
+			return true
+		}
+	}
+	return false
+}
 
 // Read only known engineering documents. Never turn arbitrary repository text
 // into instructions or commands. A match can only nominate a catalog entry.
@@ -33,7 +46,7 @@ func (s *Store) Guidance(root, dir string) error {
 	}
 	var matches []source
 	var pending []normSource
-	for _, name := range []string{"AGENTS.md", "CONTRIBUTING.md", ".github/CONTRIBUTING.md", "docs/CONTRIBUTING.md", "docs/development/python.md", "docs/development/javascript.md", "docs/development/typescript.md", "docs/development/java.md", "docs/development/rust.md", "docs/development/go.md", "docs/development/rpc.md", "docs/development/async-tasks.md", "docs/development/database.md", "docs/development/http-api.md", "docs/development/git-commit.md", "docs/development/local-dev.md"} {
+	for _, name := range []string{"AGENTS.md", "CONTRIBUTING.md", ".github/CONTRIBUTING.md", "docs/CONTRIBUTING.md", "docs/development/python.md", "docs/development/javascript.md", "docs/development/typescript.md", "docs/development/java.md", "docs/development/rust.md", "docs/development/go.md", "docs/development/kafka.md", "docs/development/rpc.md", "docs/development/async-tasks.md", "docs/development/database.md", "docs/development/http-api.md", "docs/development/git-commit.md", "docs/development/local-dev.md"} {
 		fi, er := fs.Lstat(name)
 		if er != nil || !fi.Mode().IsRegular() || fi.Size() > 128<<10 {
 			continue
@@ -54,10 +67,7 @@ func (s *Store) Guidance(root, dir string) error {
 			}
 			known := false
 			for _, c := range catalog {
-				if match := signals[c.Key]; match != nil && match(line) {
-					if ambiguous.MatchString(line) {
-						continue
-					}
+				if match := signals[c.Key]; match != nil && positiveSignal(line, match) {
 					known = true
 					matches = append(matches, source{c.Key, name, i + 1})
 				}
@@ -99,6 +109,11 @@ func (s *Store) Guidance(root, dir string) error {
 	// Withdraw only unreviewed suggestions whose sole evidence disappeared.
 	if _, err = tx.Exec(`UPDATE cards SET status='withdrawn',updated=unixepoch() WHERE status='candidate' AND reason='engineering document; manual review' AND rule IN (SELECT id FROM rules WHERE root=?)
  AND NOT EXISTS(SELECT 1 FROM guidance WHERE guidance.rule=cards.rule) AND NOT EXISTS(SELECT 1 FROM feedback WHERE feedback.rule=cards.rule)`, root); err != nil {
+		return err
+	}
+	if _, err = tx.Exec(`INSERT INTO reviews(rule,old_status,status,reason)
+ SELECT rule,'withdrawn','candidate','engineering document matched again' FROM cards
+ WHERE status='withdrawn' AND rule IN (SELECT rule FROM guidance WHERE root=?)`, root); err != nil {
 		return err
 	}
 	if _, err = tx.Exec(`UPDATE cards SET status='candidate',updated=unixepoch() WHERE status='withdrawn' AND rule IN (SELECT rule FROM guidance WHERE root=?)`, root); err != nil {

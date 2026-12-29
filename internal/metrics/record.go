@@ -116,8 +116,9 @@ func Correction(tx *sql.Tx, root string, prior int64, key, fixTurn string) error
 		return err
 	}
 	_, err := tx.Exec(`INSERT INTO m5_rules(root,turn,key,corrected)
- SELECT root,turn,?,1 FROM events WHERE root=? AND id=? AND kind='Stop'
- ON CONFLICT(root,turn,key) DO UPDATE SET corrected=1`, key, root, prior)
+ SELECT e.root,e.turn,?,1 FROM events e WHERE e.root=? AND e.id=? AND e.kind='Stop'
+ AND NOT EXISTS(SELECT 1 FROM m5_tasks old JOIN m5_tasks fix ON fix.root=old.root AND fix.turn=? WHERE old.root=e.root AND old.turn=e.turn AND old.cohort!=fix.cohort)
+ ON CONFLICT(root,turn,key) DO UPDATE SET corrected=1`, key, root, prior, fixTurn)
 	return err
 }
 

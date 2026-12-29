@@ -14,7 +14,7 @@ type Rule struct {
 
 var catalog = []Rule{
 	{"go.retest_after_fix", "自动修复改动 Go 文件后，重新运行受影响包的测试。", regexp.MustCompile("lint|gofmt|自动修复"), nil},
-	{"retry.idempotency", "可重试操作存在外部副作用时，验证幂等性与重复执行结果。", regexp.MustCompile("重试|重投|重复消费|异步任务"), nil},
+	{"retry.idempotency", "可重试操作存在外部副作用时，验证幂等性与重复执行结果。", regexp.MustCompile("重试|重投|重复消费|重复执行|重复投递|异步任务"), nil},
 	{"contract.verify_consumers", "修改接口契约时，识别并验证受影响的调用方，列出已测与未测范围。",
 		regexp.MustCompile("rpc|proto(buf)?|接口|契约|api|grpc"),
 		regexp.MustCompile("(rpc|proto(buf)?|接口|契约|api).*(检查|测试|验证|覆盖|回归).*(调用方|客户端|消费者)")},

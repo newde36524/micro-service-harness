@@ -9,6 +9,15 @@ import (
 // is an investigation lead, not a confirmed recall error.
 func Suggest(s Summary) []string {
 	var keys, notes []string
+	for k, d := range s.Daily {
+		if d.Auxiliary >= 5 && d.Auxiliary*2 >= d.Raw {
+			notes = append(notes, fmt.Sprintf("%s · 辅助或疑似辅助占 %d/%d，优先收窄触发条件，不据此判定开发收益", k, d.Auxiliary, d.Raw))
+		}
+		if d.Delivered >= 5 && d.Observed == 0 {
+			notes = append(notes, k+" · 完整日常任务中持续缺少执行证据，复核适用条件与验证手段，必要时降为项目提醒")
+		}
+	}
+	sort.Strings(notes)
 	for k := range s.Effects {
 		keys = append(keys, k)
 	}

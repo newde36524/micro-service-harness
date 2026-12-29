@@ -76,3 +76,12 @@ func TestMixedIndent(t *testing.T) {
 		t.Fatal("mixed indentation")
 	}
 }
+
+func TestJSONFileIntent(t *testing.T) {
+	p := Proposal{Kind: "json", Field: "indent", Value: "2"}
+	for prompt, want := range map[string]bool{"只输出 JSON 格式的评审结论": false, "生成 JSON 响应": false, "更新工具 JSON schema": false, "写入 settings.json": true, "创建 JSON 配置文件": true, "create config.json": true, "创建 jsonl 文件": false} {
+		if p.Matches(prompt) != want {
+			t.Error(prompt)
+		}
+	}
+}

@@ -96,6 +96,7 @@ func weeklyBody(header string, cur, prev Summary) string {
 		s.Runtime.print(&b, label)
 		s.Dynamic.print(&b, label)
 		qualityLine(&b, s.Quality)
+		s.dailyLines(&b, label)
 	}
 	line("本周", cur)
 	line("上周", prev)

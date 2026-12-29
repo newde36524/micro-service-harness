@@ -15,11 +15,14 @@ type tracking struct {
 	Open                                                              map[string][]string
 	Waiting                                                           map[string]string
 	Problems                                                          map[string]string
-	Fatal                                                             string
+	Fatal, SnapshotReason                                             string
 	Peak, Matched, MissingPre, MissingPost, SnapshotErrors, Recovered int
 	Closed                                                            map[string]bool
 }
 
+// Only standalone, service-scoped generation commands can claim mapped
+// outputs. They cannot claim a change to a contract or unrelated service.
+var makeAPI = regexp.MustCompile(`^(?:make -C (?:[.]/)?(apps/[a-zA-Z0-9_-]+) api|cd (?:[.]/)?(apps/[a-zA-Z0-9_-]+) && make api)$`)
 var patchTarget = regexp.MustCompile(`(?m)^\*\*\* (?:Add File|Update File|Delete File|Move to): ([^\r\n]+)`)
 var redirect = regexp.MustCompile(`(?:>>?|\b(?:write|tee|touch|rm)\s+)\s*['"]?([^\s'";&|<>]+)`)
 var copyTarget = regexp.MustCompile(`\b(?:cp|mv)\s+\S+\s+['"]?([^\s'";&|<>]+)`)
@@ -57,6 +60,14 @@ func targets(p Profile, e memory.Event) []string {
 	}
 	for _, cmd := range []string{a.Command, a.Cmd, a.Input, a.Patch} {
 		add(cmd)
+		if match := makeAPI.FindStringSubmatch(strings.TrimSpace(cmd)); match != nil {
+			prefix := match[1] + match[2] + "/"
+			for gen, source := range p.Generated {
+				if strings.HasPrefix(gen, prefix) && strings.HasPrefix(source, prefix) {
+					paths[gen] = true
+				}
+			}
+		}
 		for _, pattern := range []*regexp.Regexp{patchTarget, redirect, copyTarget} {
 			for _, m := range pattern.FindAllStringSubmatch(cmd, -1) {
 				add(m[1])

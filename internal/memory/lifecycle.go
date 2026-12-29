@@ -161,6 +161,9 @@ func (l *Lifecycle) evaluate(tasks []*metrics.Task) {
 		if r.Failed >= 2 && 2*r.Failed >= r.Fixed+r.Failed {
 			r.flag("ineffective", "多次修复后仍违规，复核检查条件与修复指令")
 		}
+		if !l.Trials && r.Hits >= 5 && r.Checked == 0 {
+			r.flag("no_evidence", "至少五次完整日常提醒缺少可判断的执行证据，核对范围和验证手段后再决定是否降级")
+		}
 		if r.Rated >= 5 && 2*r.FalsePositive >= r.Rated {
 			r.flag("low_value", "人工误报占比偏高，缩小匹配范围或考虑静音")
 		}

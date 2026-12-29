@@ -210,9 +210,10 @@ func (s *Store) Repair(ctx context.Context, e Event) error {
 // promote applies a project-specific evaluation gate in addition to independent evidence.
 func promote(tx *sql.Tx, root string) error {
 	rows, err := tx.Query(`SELECT r.id FROM rules r JOIN cards c ON c.rule=r.id JOIN observations o ON o.rule=r.id JOIN jobs j ON j.event=o.event
+ JOIN m5_tasks live ON live.root=j.root AND live.turn=j.turn AND live.cohort='live'
  JOIN evaluations v ON v.root=r.root AND v.passed=1 AND v.version=?
  WHERE r.root=? AND c.status='candidate' AND coalesce(c.reason,'')!='engineering document; manual review' AND r.key IN ('generated.edit_source','contract.verify_consumers')
- AND NOT EXISTS(SELECT 1 FROM jobs x WHERE x.root=r.root AND x.key=r.key AND x.signal='counterexample')
+ AND NOT EXISTS(SELECT 1 FROM jobs x JOIN m5_tasks t ON t.root=x.root AND t.turn=x.turn AND t.cohort='live' WHERE x.root=r.root AND x.key=r.key AND x.signal='counterexample')
  GROUP BY r.id HAVING count(DISTINCT j.session)>=2 AND count(o.repair)>0`, classifierVersion, root)
 	if err != nil {
 		return err

@@ -158,6 +158,9 @@ func Handle(ctx context.Context, db *sql.DB, e memory.Event) (Response, error) {
 			}
 		}
 		t := task{Base: now, Seen: now, Owned: map[string]bool{}, Uncertain: snapErr != nil, Skip: consult.MatchString(strings.ToLower(e.Prompt))}
+		if snapErr != nil {
+			t.Tracking.SnapshotReason = snapshotReason(snapErr)
+		}
 		_, err = tx.Exec("INSERT INTO checks(root,session,turn,body,state) VALUES(?,?,?,?,?)", e.Root, e.Session, key, body, encode(t))
 		if err != nil {
 			return r, err
@@ -187,8 +190,9 @@ func Handle(ctx context.Context, db *sql.DB, e memory.Event) (Response, error) {
 	}
 	if snapErr != nil {
 		t.Tracking.SnapshotErrors++
+		t.Tracking.SnapshotReason = snapshotReason(snapErr)
 		if e.Kind == "Stop" {
-			const report = "unknown: snapshot unavailable"
+			report := "unknown: snapshot unavailable (" + t.Tracking.SnapshotReason + ")"
 			r.Message = "harness: " + report
 			if _, err = tx.Exec("UPDATE checks SET report=? WHERE root=? AND session=? AND turn=?", report, e.Root, e.Session, key); err != nil {
 				return r, err

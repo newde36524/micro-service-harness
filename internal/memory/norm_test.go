@@ -160,3 +160,68 @@ func TestNormStaleTurn(t *testing.T) {
 		t.Fatal(n, err)
 	}
 }
+
+func TestRetryEvidenceRestored(t *testing.T) {
+	s, dir := newStore(t)
+	update := func(body string) {
+		if err := os.WriteFile(filepath.Join(dir, "AGENTS.md"), []byte(body), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.Guidance("a", dir); err != nil {
+			t.Fatal(err)
+		}
+	}
+	update("重试时必须验证幂等。")
+	var id string
+	if err := s.QueryRow("SELECT id FROM rules WHERE key='retry.idempotency'").Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	check := func(want string) {
+		var got string
+		if err := s.QueryRow("SELECT status FROM cards JOIN rules ON rule=id WHERE id=? AND active=0", id).Scan(&got); err != nil || got != want {
+			t.Fatal(got, err)
+		}
+	}
+	update("无需验证重试幂等。")
+	check("withdrawn")
+	update("写入应能处理重复执行。")
+	check("candidate")
+	update("若处理器写入业务数据，需另行设计幂等标识。同一设备不能单独用于去重。")
+	check("candidate")
+}
+
+func TestRetestRequiresSequence(t *testing.T) {
+	s, _ := newStore(t)
+	if _, err := s.Exec("INSERT INTO m5_rules(root,turn,key,exposed) VALUES('a','t','go.retest_after_fix',1)"); err != nil {
+		t.Fatal(err)
+	}
+	tx, err := s.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	event := func(k, ref, summary string) {
+		if _, err := tx.Exec("INSERT INTO events(root,session,turn,kind,ref,summary) VALUES('a','s','t',?,?,?)", k, ref, summary); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check := func(want string) {
+		if err := scoreRetest(tx, Event{Root: "a", Session: "s", Turn: "t"}); err != nil {
+			t.Fatal(err)
+		}
+		var got string
+		if err := tx.QueryRow("SELECT coalesce(max(result),'') FROM m6_outcomes").Scan(&got); err != nil || got != want {
+			t.Fatal(got, err)
+		}
+	}
+	event("PreToolUse", "test", "go-test")
+	event("PostToolUse", "fix", "lint-fix exit=0")
+	event("PostToolUse", "test", "go-test exit=0")
+	check("")
+	event("PreToolUse", "after", "go-test")
+	event("PostToolUse", "after", "go-test exit=unknown")
+	check("retest-observed")
+	event("PreToolUse", "ok", "go-test")
+	event("PostToolUse", "ok", "go-test exit=0")
+	check("check-observed")
+}

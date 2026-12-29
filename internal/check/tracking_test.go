@@ -195,3 +195,34 @@ func TestIndependentWriters104(t *testing.T) {
 		t.Fatal(err, peak, paired)
 	}
 }
+
+func TestRuntimeLogsAndGeneration(t *testing.T) {
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "apps/sys/logs"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	path := "apps/sys/logs/access.log"
+	write(t, filepath.Join(root, path), "")
+	if err := os.Truncate(filepath.Join(root, path), 18<<20); err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(root, "apps/sys/logs/source.go"), "package logs")
+	p := Profile{Watch: []string{"apps"}, Generated: map[string]string{"apps/sys/out.go": "apps/sys/in.proto", "apps/other/out.go": "apps/other/in.proto"}}
+	now, err := capture(root, p)
+	if err != nil || now[path] != "" || now["apps/sys/logs/source.go"] == "" {
+		t.Fatal(err, now)
+	}
+	p.Watch = append(p.Watch, path)
+	if _, err := capture(root, p); err == nil || snapshotReason(err) != "snapshot byte limit" {
+		t.Fatal(err)
+	}
+	for _, cmd := range []string{"make -C apps/sys api", "cd apps/sys && make api"} {
+		paths := targets(p, memory.Event{ToolArgs: cmd})
+		if len(paths) != 1 || paths[0] != "apps/sys/out.go" {
+			t.Fatal(paths)
+		}
+	}
+	if len(targets(p, memory.Event{ToolArgs: "echo make -C apps/sys api"})) > 0 {
+		t.Fatal("read claimed output")
+	}
+}

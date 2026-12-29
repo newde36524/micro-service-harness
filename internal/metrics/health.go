@@ -23,6 +23,7 @@ type SessionHealth struct {
 	Last, LastPrompt, LastTool, LastStop, DesktopActivity int64
 }
 type Health struct {
+	Filtered7                                     int
 	LastMonitor                                   int64
 	Auxiliary, MissingInput, MissingStop, ToolGap int
 	HistoryAvailable, LogsAvailable               bool
@@ -65,6 +66,9 @@ func Inspect(db *sql.DB, root, dir, session string, now int64) (Health, error) {
 	var h Health
 	h.Session = SessionHealth{ID: session, State: "UNSPECIFIED"}
 	since := now - 7*86400
+	if err := db.QueryRow("SELECT count(*) FROM m14_filtered WHERE root=? AND created>=?", root, since).Scan(&h.Filtered7); err != nil {
+		return h, err
+	}
 	if err := db.QueryRow(`SELECT coalesce((SELECT enabled FROM projects WHERE root=?),0),
  count(CASE WHEN started>=? THEN 1 END),count(CASE WHEN started>=? AND finished IS NULL AND started<? THEN 1 END),coalesce(max(started),0) FROM m5_tasks t WHERE root=? AND cohort='live' AND NOT EXISTS(SELECT 1 FROM m66_turns c WHERE c.root=t.root AND c.turn=t.turn AND (origin IN ('auxiliary','likely_auxiliary') OR state IN ('interrupted','shutdown')))`, root, since, since, now-3600, root).Scan(&h.Enabled, &h.Live7, &h.LiveOpen, &h.LastLive); err != nil {
 		return h, err
@@ -247,6 +251,7 @@ func PrintHealth(db *sql.DB, root, dir string, args []string, w io.Writer) error
 	fmt.Fprintf(w, "session=%s status=%s events=%d prompts=%d tool_events=%d stops=%d last_event=%s desktop_activity=%s\n", s.ID, s.State, s.Events, s.Prompt, s.Tools, s.Stop, timestamp(s.Last), timestamp(s.DesktopActivity))
 	fmt.Fprintf(w, "collection=%s live_7d=%d open_over_1h=%d last_live=%s desktop=%s recent_threads=%d suspects=%d\n", h.Collection, h.Live7, h.LiveOpen, timestamp(h.LastLive), h.Desktop, h.RecentDesktop, len(h.Suspects))
 	fmt.Fprintf(w, "project last_prompt=%s last_tool=%s last_stop=%s\n", timestamp(h.LastPrompt), timestamp(h.LastTool), timestamp(h.LastStop))
+	fmt.Fprintf(w, "filtered_before_recall_7d=%d\n", h.Filtered7)
 	fmt.Fprintf(w, "auxiliary_or_likely=%d missing_input=%d missing_stop=%d incomplete_tools=%d history=%t logs=%t checked=%s\n", h.Auxiliary, h.MissingInput, h.MissingStop, h.ToolGap, h.HistoryAvailable, h.LogsAvailable, timestamp(h.LastReconcile))
 	if len(h.Suspects) > 0 {
 		fmt.Fprintf(w, "suspect_sessions=%v\n", h.Suspects)

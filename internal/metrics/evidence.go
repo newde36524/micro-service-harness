@@ -4,6 +4,7 @@ import "database/sql"
 
 // EvidenceSchema is additive so earlier v5 records stay readable.
 const EvidenceSchema = collectionSchema + ComplianceSchema + `
+CREATE TABLE IF NOT EXISTS m14_filtered(root TEXT,session TEXT,turn TEXT,created INTEGER DEFAULT(unixepoch()),PRIMARY KEY(root,session,turn));
 CREATE TABLE IF NOT EXISTS m7_runs(root TEXT,turn TEXT,session TEXT,rule TEXT,version INTEGER,review INTEGER,first INTEGER,path TEXT,initial TEXT,emitted INTEGER DEFAULT 0,state TEXT DEFAULT 'pending',last INTEGER DEFAULT 0,PRIMARY KEY(root,turn,rule));
 CREATE INDEX IF NOT EXISTS m7_session ON m7_runs(root,session,state);
 CREATE TABLE IF NOT EXISTS m7_retry(root TEXT,turn TEXT,rule TEXT,event INTEGER,PRIMARY KEY(root,turn,rule));

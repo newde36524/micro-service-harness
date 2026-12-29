@@ -95,6 +95,9 @@ func run(a []string) error {
 		}
 		e.Dir = identity.Path
 		e.Root = identity.Key
+		if hooks.FilterAuxiliary(db.DB, codexDir(home), e) {
+			return nil
+		}
 		if e.Kind == "SessionStart" || e.Kind == "UserPromptSubmit" || e.Kind == "Stop" {
 			if er := db.Guidance(e.Root, e.Dir); er != nil {
 				fmt.Fprintln(os.Stderr, "harness: guidance unavailable")
