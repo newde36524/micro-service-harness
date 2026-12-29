@@ -64,6 +64,8 @@ macOS 和 Linux 用户需先安装 Python 3、Go 和 Codex CLI。
 
 推荐使用 [main 分支 Skill 源码包](https://raw.githubusercontent.com/newde36524/micro-service-harness/main/dist/install-micro-service-harness.zip)，首次安装编译随附源码。新版轻量脚本（不含 assets/source）从 GitHub 正式发布页解析最新版本，指定该版本安装并核对产物。无法确定版本、代理缺少指定版本或校验失败时停止，不降级。
 
+新版源码包在打包时将构建输入与本地可见的正式标签逐一比对。匹配时，首次安装和重复执行都会显示版本、构建来源、标签提交和源码指纹，例如 `v1.3.0（Skill 随附源码本地编译，标签提交 d17522cd259b，源码指纹 7be2bd2e6e29）`。未匹配时显示“未标注版本”。安装时校验包内清单与源码，校验失败则停止。Go 的 `go version -m` 在主模块行显示版本，下面的 `=> ./source (devel)` 表示编译使用了本地源码。
+
 以下是已发布的 v1.3.0 附件，保留发布时的安装逻辑。
 
 - [v1.3.0 轻量安装包](https://github.com/newde36524/micro-service-harness/releases/download/v1.3.0/install-micro-service-harness.zip) 首次安装通过 `go install` 获取 `@latest`，会跟随最新发布版。若代理仍返回 v1.0.x 或 v1.1.x，脚本会回退到 v1.2.0。

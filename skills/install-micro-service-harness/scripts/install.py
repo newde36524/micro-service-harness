@@ -143,8 +143,72 @@ def bundled_fingerprint(source):
                        for p in source.rglob("*") if p.is_file())
 
 
+def bundle_info(source):
+    digest = bundled_fingerprint(source)
+    manifest = source.parent / "build.json"
+    if not manifest.exists():
+        return digest, "", ""
+    info = json.loads(manifest.read_text(encoding="utf-8"))
+    tag, commit = info.get("tag", None), info.get("commit", None)
+    if (not isinstance(tag, str) or not isinstance(commit, str) or
+            digest != info.get("fingerprint") or
+            ((tag or commit) and not (re.fullmatch(r"v1\.[0-9]+\.[0-9]+", tag)
+                                      and re.fullmatch(r"[0-9a-f]{40}", commit)))):
+        sys.exit("源码包与版本清单不一致，已停止安装。")
+    return digest, tag, commit
+
+
+def build_bundle(source, tmp, env):
+    digest, tag, commit = bundle_info(source)
+    work = Path(tmp)
+    built = work / "harness"
+    stamp = "-X main.harnessSource=" + digest
+    cwd, target = source, "./cmd/harness"
+    if tag:
+        # A temporary consumer module records the verified version and local
+        # replacement in Go build info. No VCS checkout or source edits needed.
+        cwd, target = work, PACKAGE
+        shutil.copytree(source, work / "source")
+        if bundled_fingerprint(work / "source") != digest:
+            sys.exit("构建期间源码发生变化。")
+        mod = (work / "source/go.mod").read_text(encoding="utf-8")
+        if mod.splitlines()[0] != "module " + MODULE:
+            sys.exit("源码模块不匹配。")
+        mod = mod.replace("module " + MODULE, "module local.invalid/skill", 1)
+        mod += f"\nrequire {MODULE} {tag}\nreplace {MODULE} => ./source\n"
+        (work / "go.mod").write_text(mod, encoding="utf-8")
+        shutil.copyfile(work / "source/go.sum", work / "go.sum")
+        stamp += " -X main.harnessCommit=" + commit
+    subprocess.run(["go", "build", "-mod=readonly", "-buildvcs=false",
+                    "-ldflags", stamp, "-o", str(built), target], cwd=cwd,
+                   env=env, check=True, timeout=600)
+    if tag and version(built) != tag:
+        sys.exit("源码包构建版本校验失败。")
+    return describe(built)
+
+
+def describe(binary):
+    local = version(binary)
+    data = run("go", "version", "-m", str(binary))
+    marker = re.search(r"main.harnessSource=([0-9a-f]{64})", data)
+    commit = re.search(r"main.harnessCommit=([0-9a-f]{40})", data)
+    if marker:
+        if commit and local.startswith("v"):
+            return f"{local}（Skill 随附源码本地编译，标签提交 {commit[1][:12]}，源码指纹 {marker[1][:12]}）"
+        return f"未标注版本（Skill 随附源码本地编译，源码指纹 {marker[1][:12]}）"
+    return local if local != "(devel)" else "本地构建（版本未知）"
+
+
+def tree_fingerprint(git, commit):
+    rows = git("ls-tree", "-r", commit, "--", "cmd", "internal", "go.mod", "go.sum")
+    return fingerprint((path, meta.split()[2]) for meta, path in
+                       (line.split("\t", 1) for line in rows.splitlines()))
+
+
 def build_changed(binary, current, head):
     marker = re.search(r"main.harnessSource=([0-9a-f]{64})", run("go", "version", "-m", str(binary)))
+    if marker:
+        current = None  # Compare the actual bundled inputs without fetching the release again.
     if not current and not marker:
         return None
     with tempfile.TemporaryDirectory() as tmp:
@@ -153,15 +217,10 @@ def build_changed(binary, current, head):
                                            env=dict(os.environ, GIT_TERMINAL_PROMPT="0"),
                                            text=True, stderr=subprocess.DEVNULL)
 
-        def tree(commit):
-            rows = git("ls-tree", "-r", commit, "--", "cmd", "internal", "go.mod", "go.sum")
-            return fingerprint((path, meta.split()[2]) for meta, path in
-                               (line.split("\t", 1) for line in rows.splitlines()))
-
         git("init", "-q")
         git("fetch", "-q", "--depth=1", "--no-tags", "--filter=blob:none",
             REMOTE, head, *([current] if current else []))
-        return tree(head) != (tree(current) if current else marker.group(1))
+        return tree_fingerprint(git, head) != (tree_fingerprint(git, current) if current else marker.group(1))
 
 
 def remote_revision(local):
@@ -214,7 +273,7 @@ def choose(binary, args, config, paused):
     if changed is False:
         print("Harness 构建输入一致，无需升级。")
         return
-    print("本机", binary, local, current or "提交未知", "GitHub main", head)
+    print("本机", binary, describe(binary), current or "提交未知", "GitHub main", head)
     if not args.upgrade:
         print("decision_required=upgrade_or_keep 尚未执行注册。")
         return False
@@ -269,7 +328,7 @@ def main():
     binary = configured(config)
     if binary:
         # Only use a verified absolute binary, never execute the Hook shell command.
-        print("已配置", binary, version(binary), "user_hooks=6/6",
+        print("已配置", binary, describe(binary), "user_hooks=6/6",
               "paused=" + str(paused.exists()).lower())
         if choose(binary, args, config, paused) is False:
             return
@@ -289,7 +348,7 @@ def main():
     if binary.exists() or binary.is_symlink():
         if choose(binary, args, config, paused) is False:
             return
-        release = version(binary)
+        release = describe(binary)
     else:
         if args.upgrade or args.keep:
             sys.exit("原安装已不存在，请重新检查。")
@@ -297,11 +356,7 @@ def main():
             source = Path(__file__).resolve().parents[1] / "assets" / "source"
             if source.is_dir():
                 print("从 Skill 随附的 Harness 源码编译，使用 go.sum 校验依赖。", flush=True)
-                stamp = "-X main.harnessSource=" + bundled_fingerprint(source)
-                subprocess.run(["go", "install", "-mod=readonly", "-buildvcs=false",
-                                "-ldflags", stamp, "./cmd/harness"], cwd=source,
-                               env=dict(env, GOBIN=tmp), check=True, timeout=600)
-                release = version(Path(tmp) / "harness")
+                release = build_bundle(source, tmp, env)
             else:
                 release = install_release(tmp, env)
             built = Path(tmp) / "harness"

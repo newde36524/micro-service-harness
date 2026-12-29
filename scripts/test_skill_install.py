@@ -1,4 +1,6 @@
 """Offline regression checks for Skill version selection."""
+import json
+import tempfile
 import sys
 import unittest
 from pathlib import Path
@@ -29,6 +31,27 @@ class InstallerTest(unittest.TestCase):
                 install.install_release("/tmp", {})
             self.assertEqual(run.call_count, 1)
             self.assertEqual(run.call_args[0][0][-1], install.PACKAGE + "@v1.4.0")
+
+    def test_bundle_version_requires_matching_inputs(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / "source"
+            source.mkdir()
+            mod = source / "go.mod"
+            mod.write_text("module example.org/demo")
+            digest, tag, commit = install.bundle_info(source)
+            self.assertEqual((tag, commit), ("", ""))
+            info = dict(fingerprint=digest, tag="v1.3.0", commit="a" * 40)
+            (source.parent / "build.json").write_text(json.dumps(info))
+            self.assertEqual(install.bundle_info(source), (digest, info["tag"], info["commit"]))
+            mod.write_text("module example.org/changed")
+            with self.assertRaises(SystemExit):
+                install.bundle_info(source)
+
+    def test_unknown_bundle_is_not_a_release(self):
+        with patch.object(install, "version", return_value="(devel)"), \
+             patch.object(install, "run", return_value="main.harnessSource=" + "a" * 64):
+            self.assertIn("未标注版本", install.describe("harness"))
+            self.assertNotIn("(devel)", install.describe("harness"))
 
     def test_build_inputs(self):
         base = [("go.mod", "1"), ("cmd/harness/main.go", "2")]
