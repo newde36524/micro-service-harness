@@ -1,4 +1,6 @@
 """Install once, without changing an existing Hook path or Codex trust."""
+import argparse
+import re
 import json
 import os
 from pathlib import Path
@@ -93,7 +95,86 @@ def register(binary, root):
         print("映射状态", run(str(binary), "policy", "status").split(" ", 1)[0])
 
 
+REMOTE = "https://" + MODULE + ".git"
+
+
+def remote_revision(local):
+    # Work outside the target project, including when it has its own Git config.
+    with tempfile.TemporaryDirectory() as tmp:
+        refs = ["refs/heads/main", "refs/tags/" + local, "refs/tags/" + local + "^{}"]
+        output = subprocess.check_output(
+            ["git", "ls-remote", REMOTE, *refs], cwd=tmp, timeout=10,
+            env=dict(os.environ, GIT_TERMINAL_PROMPT="0"), text=True,
+            stderr=subprocess.DEVNULL)
+    revisions = dict(reversed(row.split()) for row in output.splitlines())
+    head = revisions.get(refs[0], "")
+    if not re.fullmatch("[0-9a-f]{40}", head):
+        raise ValueError("无法确认 main 提交")
+    return head, revisions.get(refs[2], revisions.get(refs[1]))
+
+
+def revision(binary):
+    data = run("go", "version", "-m", str(binary))
+    match = re.search(r"vcs.revision=([0-9a-f]{40})\b", data)
+    return match.group(1) if match and "vcs.modified=true" not in data else None
+
+
+def choose(binary, args, config, paused):
+    local = version(binary)
+    if args.keep or paused.exists():
+        if args.upgrade:
+            sys.exit("暂停期间不升级。")
+        return
+    try:
+        head, tag = remote_revision(local)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        if args.upgrade:
+            sys.exit("无法核对 GitHub，已保留原程序。")
+        print("无法检查 GitHub main，请检查 Git 和网络。继续使用本机程序。")
+        return
+    if args.upgrade and head != args.upgrade:
+        sys.exit("GitHub main 已变化，请重新检查并确认。")
+    current = revision(binary) or tag
+    if current == head or (not current and re.search(r"-[0-9]{14}-" + head[:12] + "$", local)):
+        print("已是 GitHub main", head)
+        return
+    print("本机", binary, local, current or "提交未知", "GitHub main", head)
+    if not args.upgrade:
+        print("decision_required=upgrade_or_keep 尚未执行注册。")
+        return False
+    before = binary.stat()
+    previous = configured(config)
+    with tempfile.TemporaryDirectory(dir=binary.parent) as tmp:
+        src = Path(tmp) / "src"
+        built = Path(tmp) / "harness"
+        env = dict(os.environ, GIT_TERMINAL_PROMPT="0", GOWORK="off")
+        subprocess.run(["git", "clone", "--quiet", "--depth=1", "--branch=main",
+                        REMOTE, str(src)], cwd=tmp, env=env, check=True, timeout=120)
+        if run("git", "rev-parse", "HEAD", cwd=src) != head:
+            sys.exit("下载提交与确认值不一致，已保留原程序。")
+        subprocess.run(["go", "build", "-mod=readonly", "-buildvcs=true",
+                        "-o", str(built), "./cmd/harness"], cwd=src, env=env,
+                       check=True, timeout=600)
+        version(built)
+        if revision(built) != head:
+            sys.exit("构建版本无法核实，已保留原程序。")
+        supports_registration(built)
+        if (binary.is_symlink() or not os.path.samestat(binary.stat(), before) or binary.stat().st_mtime_ns != before.st_mtime_ns or paused.exists()
+                or configured(config) != previous or binary.stat().st_uid != os.getuid()):
+            sys.exit("安装状态发生变化或文件不属于当前用户，取消升级。")
+        built.chmod(before.st_mode & 0o777)
+        os.replace(built, binary)
+        print("已升级", binary, head)
+
+
 def main():
+    parser = argparse.ArgumentParser()
+    options = parser.add_mutually_exclusive_group()
+    options.add_argument("--keep", action="store_true")
+    options.add_argument("--upgrade", metavar="MAIN_SHA")
+    args = parser.parse_args()
+    if args.upgrade is not None and not re.fullmatch("[0-9a-f]{40}", args.upgrade):
+        sys.exit("需要完整 main 提交号。")
     root, marker = find_root(Path.cwd())
     if root:
         print(f"工程根目录 {root}（依据 {marker}）", flush=True)
@@ -114,6 +195,8 @@ def main():
         # Only use a verified absolute binary, never execute the Hook shell command.
         print("已配置", binary, version(binary), "user_hooks=6/6",
               "paused=" + str(paused.exists()).lower())
+        if choose(binary, args, config, paused) is False:
+            return
         if root and not paused.exists():
             supports_registration(binary)
             register(binary, root)
@@ -128,8 +211,12 @@ def main():
     directory.mkdir(parents=True, exist_ok=True)
     binary = directory.resolve() / "harness"
     if binary.exists() or binary.is_symlink():
+        if choose(binary, args, config, paused) is False:
+            return
         release = version(binary)
     else:
+        if args.upgrade or args.keep:
+            sys.exit("原安装已不存在，请重新检查。")
         with tempfile.TemporaryDirectory(dir=binary.parent) as tmp:
             source = Path(__file__).resolve().parents[1] / "assets" / "source"
             if source.is_dir():

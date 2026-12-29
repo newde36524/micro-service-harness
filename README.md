@@ -60,7 +60,7 @@ Codex 桌面端或 CLI
 
 ### 可选：让 Codex 安装
 
-如需 M14，请下载 [main 分支 Skill 安装包](https://raw.githubusercontent.com/newde36524/micro-service-harness/main/dist/install-micro-service-harness.zip)。首次安装编译包内源码，已有程序会复用。此包随主分支更新，M14 未单独打标签，使用 `@latest` 仍会获取已发布版本。
+如需 M14 和可选升级，请下载 [main 分支 Skill 安装包](https://raw.githubusercontent.com/newde36524/micro-service-harness/main/dist/install-micro-service-harness.zip)。首次安装编译包内源码，已有程序会先检查更新。此包随主分支更新，M14 未单独打标签，使用 `@latest` 仍会获取已发布版本。
 
 如需固定发布版，macOS 和 Linux 用户请下载 [v1.2.0 安装 Skill](https://github.com/newde36524/micro-service-harness/releases/download/v1.2.0/install-micro-service-harness.zip)，解压到 `${CODEX_HOME:-$HOME/.codex}/skills/`，保留 `install-micro-service-harness` 目录。需要 Python 3、Go 和 Codex CLI。
 
@@ -72,7 +72,7 @@ Codex 桌面端或 CLI
 $install-micro-service-harness
 ```
 
-Skill 从会话的实际工作目录向上查找最近的工程清单，例如 `go.mod`、`package.json` 或 `pyproject.toml`，安装或复用扩展，自动注册该工程并回读结果。已有安装也会执行注册。没有工程标记时只安装扩展，不猜测当前目录。不会自行升级、恢复已暂停的项目或代替用户信任 Hooks。已有旧版 Skill 时请先更新个人技能目录中的对应文件。
+Skill 从会话的实际工作目录向上查找最近的工程清单，例如 `go.mod`、`package.json` 或 `pyproject.toml`，安装或复用扩展，自动注册该工程并回读结果。使用新版 main 安装包时，已有安装会通过 Git 查询 GitHub main。提交一致直接复用。提交不同或本地构建缺少提交号时，Codex 会询问是否升级。选择保留仍会继续注册。离线或缺少 Git 时跳过检查。升级会核对已确认的提交，编译验证后原路径替换 Harness，保留 Hook 配置。独立定时任务副本及 Skill 自身不随之更新。没有工程标记时只安装扩展，不猜测当前目录。不会自行升级、恢复已暂停的项目或代替用户信任 Hooks。已有旧版 Skill 时请先更新个人技能目录中的对应文件。
 
 首次安装后执行第 2 步。看到 `registered=project:…` 后无需重复执行第 3 步。使用命令行安装则从第 1 步开始。
 
