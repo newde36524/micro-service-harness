@@ -22,21 +22,21 @@ func TestInheritedRecall(t *testing.T) {
 	defer db.Close()
 	initProject := func(path string) string {
 		t.Helper()
-		if err := os.MkdirAll(filepath.Join(path, ".git"), 0700); err != nil {
+		if err := os.MkdirAll(path, 0700); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(filepath.Join(path, ".harness.yaml"), []byte("template: {id: demo, version: 1}"), 0600); err != nil {
+		if err := os.WriteFile(filepath.Join(path, "go.mod"), []byte("module demo"), 0600); err != nil {
 			t.Fatal(err)
 		}
 		t.Chdir(path)
-		if err := run([]string{"init", "--apply"}); err != nil {
+		if err := run([]string{"register"}); err != nil {
 			t.Fatal(err)
 		}
 		canonical, err := filepath.EvalSymlinks(path)
 		if err != nil {
 			t.Fatal(err)
 		}
-		p, err := project.Resolve(db.DB, canonical, false)
+		p, err := project.Lookup(db.DB, canonical)
 		if err != nil {
 			t.Fatal(err)
 		}

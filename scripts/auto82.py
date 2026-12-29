@@ -7,6 +7,7 @@ with tempfile.TemporaryDirectory() as tmp:
     repo=home/"derived"
     env=dict(os.environ,HOME=str(home),CODEX_HOME=os.environ.get("CODEX_HOME",str(Path.home()/".codex")))
     subprocess.check_call(["git","clone","--no-hardlinks","-q",".",repo])
+    subprocess.check_call([exe,"register",str(repo)],cwd=repo,env=env)
     for f in [repo/"go.mod",*(repo/"apps").glob("*/*.go")]:
         f.write_bytes(f.read_bytes().replace(b"micro-service-template",b"example.org/custom"))
     import shutil

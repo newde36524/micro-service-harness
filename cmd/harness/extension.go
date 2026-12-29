@@ -7,7 +7,6 @@ import (
 	"path/filepath"
 
 	"github.com/newde36524/micro-service-harness/internal/hooks"
-	"github.com/newde36524/micro-service-harness/internal/project"
 )
 
 func codexDir(home string) string {
@@ -27,23 +26,6 @@ func extension(dir, home string, args []string) error {
 	exe, err := os.Executable()
 	if err != nil {
 		return err
-	}
-	if args[0] == "detect" {
-		cwd, err := os.Getwd()
-		if err != nil {
-			return err
-		}
-		root, err := hooks.Root(cwd)
-		if err != nil {
-			return err
-		}
-		evidence := project.Diagnose(root)
-		if evidence == "" {
-			fmt.Println("unrelated")
-			return nil
-		}
-		fmt.Println(project.Family, evidence)
-		return nil
 	}
 	if args[0] != "status" {
 		if err = os.MkdirAll(dir, 0700); err != nil {

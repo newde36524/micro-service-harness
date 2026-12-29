@@ -38,6 +38,7 @@ with tempfile.TemporaryDirectory() as tmp:
     discover="--discover" in sys.argv
     cross="--cross" in sys.argv
     tag=("auto87_" if cross else "auto86_" if discover else "auto85_")+secrets.token_hex(4)
+    cli("register",str(repo))
     def hook(kind,**kw):
         return cli("hook","--family",ev=dict(cwd=str(repo),session_id=turn,turn_id=turn,hook_event_name=kind,**kw))
     if offline:

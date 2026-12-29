@@ -12,21 +12,12 @@ import (
 
 var Names = []string{"SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "PostModelRequest", "Stop"}
 
-// Root isolates nested Git repositories and resolves aliases before matching.
+// Root normalizes the event cwd. Only the local registry determines membership.
 func Root(dir string) (string, error) {
 	if !filepath.IsAbs(dir) {
 		return "", errors.New("absolute cwd required")
 	}
-	p, err := filepath.EvalSymlinks(dir)
-	if err != nil {
-		return "", err
-	}
-	for ; p != filepath.Dir(p); p = filepath.Dir(p) {
-		if _, err := os.Stat(filepath.Join(p, ".git")); err == nil {
-			return p, nil
-		}
-	}
-	return "", errors.New("not a Git project")
+	return filepath.EvalSymlinks(dir)
 }
 
 type object = map[string]any

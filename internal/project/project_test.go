@@ -14,9 +14,12 @@ func TestIdentity(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	base := t.TempDir()
+	base, err := Physical(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
 	path := filepath.Join(base, "old")
-	if err = os.MkdirAll(filepath.Join(path, ".git"), 0700); err != nil {
+	if err = os.MkdirAll(path, 0700); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = db.Exec("INSERT INTO projects VALUES(?,1)", path); err != nil {
@@ -25,7 +28,7 @@ func TestIdentity(t *testing.T) {
 	if _, err = db.Exec("INSERT INTO events(root,kind) VALUES(?,'legacy')", path); err != nil {
 		t.Fatal(err)
 	}
-	orig, err := Resolve(db.DB, path, true)
+	orig, err := Register(db.DB, path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -41,8 +44,14 @@ func TestIdentity(t *testing.T) {
 		if err = os.Rename(path, next); err != nil {
 			t.Fatal(err)
 		}
+		if _, e := Lookup(db.DB, next); e == nil {
+			t.Fatal("moved path implicitly active")
+		}
+		if err = Move(db.DB, path, next); err != nil {
+			t.Fatal(err)
+		}
 		path = next
-		p, err := Resolve(db.DB, path, false)
+		p, err := Lookup(db.DB, path)
 		if err != nil || p.Key != orig.Key {
 			t.Fatal(p, err)
 		}
@@ -51,33 +60,76 @@ func TestIdentity(t *testing.T) {
 	if err = os.CopyFS(copy, os.DirFS(path)); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = Resolve(db.DB, copy, false); err == nil {
+	if _, err = Lookup(db.DB, copy); err == nil {
 		t.Fatal("copy silently accessed original")
 	}
-	child, err := Resolve(db.DB, copy, true)
+	child, err := Register(db.DB, copy)
 	if err != nil || child.Key == orig.Key {
 		t.Fatal(child, err)
 	}
-	if err = os.WriteFile(filepath.Join(copy, ".harness.yaml"), []byte("template:\n  id: demo\n  version: 1\n"), 0600); err != nil {
+
+	sub := filepath.Join(copy, "apps", "client")
+	if err = os.MkdirAll(sub, 0700); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = Resolve(db.DB, copy, false); err == nil {
-		t.Fatal("binding switched without init")
+	alias := filepath.Join(base, "alias")
+	if err = os.Symlink(sub, alias); err != nil {
+		t.Fatal(err)
 	}
-	p, err := Resolve(db.DB, copy, true)
-	if err != nil || p.Key != child.Key || p.Template != "demo@1" {
-		t.Fatal(p, err)
+	if id, err := Lookup(db.DB, alias); err != nil || id.Key != child.Key {
+		t.Fatal(id, err)
+	}
+	if err = os.WriteFile(filepath.Join(sub, "go.mod"), []byte("module nested"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Lookup(db.DB, sub); err == nil {
+		t.Fatal("nested module inherited parent")
+	}
+	inner, err := Register(db.DB, sub)
+	if err != nil || inner.Key == child.Key {
+		t.Fatal(inner, err)
+	}
+	for _, action := range []string{"disable", "enable", "unregister"} {
+		if err = Set(db.DB, inner.Path, action); err != nil {
+			t.Fatal(err)
+		}
+		_, e := Lookup(db.DB, sub)
+		if (e == nil) != (action == "enable") {
+			t.Fatal(action, e)
+		}
+		if action == "disable" {
+			if _, e = Register(db.DB, sub); e == nil {
+				t.Fatal("resumed disabled project")
+			}
+		}
+	}
+	re, err := Register(db.DB, sub)
+	if err != nil || re.Key != inner.Key {
+		t.Fatal(re, err)
 	}
 }
 
-func TestInvalidTemplate(t *testing.T) {
-	dir := t.TempDir()
-	for _, s := range []string{"template: {id: ../../x, version: 1}", "template: {id: demo, version: 0}", "template: {id: demo, version: 1, unexpected: x}", "template: {id: demo, version: 1}\n---\n{}"} {
-		if err := os.WriteFile(filepath.Join(dir, ".harness.yaml"), []byte(s), 0600); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := Template(dir); err == nil {
-			t.Fatal(s)
-		}
+func TestLegacyPath(t *testing.T) {
+	db, err := memory.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	dir, err := Physical(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.Exec("INSERT INTO identities VALUES('project:old',?,?)", dir, Family); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.Exec("INSERT INTO projects VALUES('project:old',1)"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = Lookup(db.DB, dir); err == nil {
+		t.Fatal("legacy auto-activation")
+	}
+	id, err := Register(db.DB, dir)
+	if err != nil || id.Key != "project:old" {
+		t.Fatal(id, err)
 	}
 }

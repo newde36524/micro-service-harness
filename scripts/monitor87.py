@@ -18,6 +18,7 @@ with tempfile.TemporaryDirectory() as temp:
     with sqlite3.connect(home/".micro-service-harness/state.db") as db:
         db.execute("insert into projects values(?,1)",(key,))
         db.execute("insert into identities values(?,?,'demo')",(key,project))
+        db.execute("insert into m12_paths(path,project) values(?,?)",(project,key))
         db.execute("insert into m86_auto values(?,?)",(key,project))
         db.execute("insert into m81_sources(root,file,line,digest,rule) values(?,'AGENTS.md',1,'test','demo')",(key,))
         db.execute("insert into cards(rule,status) values('demo','candidate')")

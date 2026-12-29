@@ -41,6 +41,7 @@ with tempfile.TemporaryDirectory() as temp:
             env=env,input=json.dumps(data),text=True,timeout=160)
     print(cli("extension","install"),flush=True)
     subprocess.run(["git","clone","--no-hardlinks","-q",template,repo],check=True)
+    cli("register",str(repo))
     contract="apps/sys/proto/sys.proto"
     def event(kind,**kw):
         return cli("hook","--family",data=dict(cwd=str(repo),hook_event_name=kind,

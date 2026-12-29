@@ -25,10 +25,11 @@ with tempfile.TemporaryDirectory() as tmp:
     state=home/".micro-service-harness/state.db"
     assert not hook(other,"ignored") and not state.exists()
     (repo/"apps").rename(repo/"hidden-apps")
-    assert "git-history" in run(repo,"extension","detect")
+    assert "unregistered" in run(repo,"extension","detect")
     (repo/"hidden-apps").rename(repo/"apps")
     with (repo/"AGENTS.md").open("a") as f: f.write("\n- 修改 RPC 接口时，必须验证所有调用方。\n")
     before=digest(repo)
+    run(repo,"register")
     hook(repo,"one")
     with sqlite3.connect(state) as db:
         original=db.execute("select root from projects").fetchone()[0]
@@ -41,12 +42,16 @@ with tempfile.TemporaryDirectory() as tmp:
         assert before==digest(repo)
         moved=home/"moved"
         repo.rename(moved)
+        assert not hook(moved,"before_move")
+        run(moved,"projects","move",str(repo),str(moved))
         assert rule in hook(moved,"three")
         assert db.execute("select root from events where turn='three'").fetchone()[0]==original
         child=home/"reinitialized"
         shutil.copytree(moved,child,ignore=shutil.ignore_patterns(".git"))
-        subprocess.check_call(["git","init","-q",str(child)])
-        assert "entrypoints:" in run(child,"extension","detect")
+        assert not hook(child,"unregistered_copy")
+        assert "unregistered" in run(child,"extension","detect")
+        run(child,"register")
+        assert "registered=" in run(child,"extension","detect")
         baseline=digest(child)
         assert rule in hook(child,"four")
         assert db.execute("select root from events where turn='four'").fetchone()[0]!=original
@@ -60,4 +65,4 @@ with tempfile.TemporaryDirectory() as tmp:
         assert not (home/".codex/hooks.json").exists()
         assert not hook(child,"stale")
         assert not db.execute("select 1 from events where turn='stale'").fetchone()
-        print("PASS unrelated, rename, move, fresh Git, review, inheritance, pause, zero checkout writes")
+        print("PASS unrelated, rename, move, no Git, review, inheritance, pause, zero checkout writes")

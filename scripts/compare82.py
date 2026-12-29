@@ -14,6 +14,7 @@ def measure(exe):
         doc.write_text("分页游标必须绑定查询条件摘要。\n")
         def run(*args,ev=None):
             return subprocess.check_output([exe,*args],cwd=repo,env=env,input=json.dumps(ev),text=True)
+        run("register",str(repo))
         run("extension","install")
         def ask(t,prompt):
             ev=dict(cwd=str(repo),session_id=t,turn_id=t,hook_event_name="UserPromptSubmit",prompt=prompt)

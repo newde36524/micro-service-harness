@@ -13,6 +13,7 @@ with tempfile.TemporaryDirectory() as tmp:
     tag=("auto91_" if live else "auto90_")+secrets.token_hex(4)
     def cli(*a,ev=None):
         return subprocess.check_output([exe,*a],cwd=repo,env=env,input=json.dumps(ev),text=True)
+    cli("register",str(repo))
     def hook(kind,**kw):
         return cli("hook","--family",ev=dict(cwd=str(repo),session_id=tag,turn_id=tag,hook_event_name=kind,**kw))
     def rows(sql):

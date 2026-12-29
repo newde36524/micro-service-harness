@@ -7,13 +7,13 @@ import (
 	"testing"
 )
 
-// TestProjectCommands exercises real filesystem state with an isolated home and Git root.
+// TestProjectCommands exercises real filesystem state with an isolated home without Git.
 func TestProjectCommands(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	root := t.TempDir()
 	t.Chdir(root)
-	if err := os.Mkdir(".git", 0700); err != nil {
+	if err := os.WriteFile("go.mod", []byte("module test"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	if err := run([]string{"init"}); err != nil {

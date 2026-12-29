@@ -27,6 +27,7 @@ with tempfile.TemporaryDirectory() as tmp:
     tag=("auto103_" if fleet else "auto102_" if fast else "auto101_" if batch else "auto10_" if multi else "auto99_" if durable else "auto98_" if continuous else "auto97_" if cluster else "auto96_" if failover else "auto95_" if fenced else "auto94_" if scheduled else "auto93_" if extended else "auto92_")+secrets.token_hex(4)
     def cli(*a,ev=None):
         return subprocess.check_output([exe,*a],cwd=repo,env=env,input=json.dumps(ev),text=True)
+    cli("register",str(repo))
     def hook(kind,**kw):
         return cli("hook","--family",ev=dict(cwd=str(repo),session_id=tag,turn_id=tag,hook_event_name=kind,**kw))
     def rows(sql):

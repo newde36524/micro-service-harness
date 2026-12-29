@@ -20,7 +20,7 @@ import (
 	"time"
 )
 
-const usage = "harness extension install|on|off|status|uninstall|detect | runtime [stack | gaps | auto on|off|run|status | discover [--json]|observe ID file TestName|repair ID|disable ID|audit] | guidance [history|retry|stats] | lifecycle [--trials|--trial NAME] [--json] | lifecycle keep TOKEN | audit [TURN] | guards [graph|reverse] [approve|disable ID] | health [--session ID] [--json] [--details] | weekly [--all|--current] | stats [--days N] [--cohort live|legacy|trial|all] [--trial NAME] [--json] [--details] [--advice] | trial NAME on|off|end | rate TURN KEY useful|false-positive|clear | policy FILE [--strict] | policy auto|off|status|discover | check | verify TURN | init [--apply] | doctor | uninstall | hook | memory similar | memory merge SOURCE TARGET | memory replay-semantic TURN | memory replay-trial TURN | memory list | memory scope project|template|global ID ... | memory mute|unmute ID | memory explain ID | memory approve|reject|disable|rollback ID | worker [--once] | evaluate FILE [--activate]"
+const usage = "harness register [PATH] | unregister [PATH] | projects [enable PATH | disable PATH | move OLD NEW] | extension install|on|off|status|uninstall|detect | runtime [stack | gaps | auto on|off|run|status | discover [--json]|observe ID file TestName|repair ID|disable ID|audit] | guidance [history|retry|stats] | lifecycle [--trials|--trial NAME] [--json] | lifecycle keep TOKEN | audit [TURN] | guards [graph|reverse] [approve|disable ID] | health [--session ID] [--json] [--details] | weekly [--all|--current] | stats [--days N] [--cohort live|legacy|trial|all] [--trial NAME] [--json] [--details] [--advice] | trial NAME on|off|end | rate TURN KEY useful|false-positive|clear | policy FILE [--strict] | policy auto|off|status|discover | check | verify TURN | init [--apply] | doctor | uninstall | hook | memory similar | memory merge SOURCE TARGET | memory replay-semantic TURN | memory replay-trial TURN | memory list | memory scope project|template|global ID ... | memory mute|unmute ID | memory explain ID | memory approve|reject|disable|rollback ID | worker [--once] | evaluate FILE [--activate]"
 
 func main() {
 	args := os.Args[1:]
@@ -44,7 +44,7 @@ func run(a []string) error {
 		return err
 	}
 	dir := filepath.Join(home, ".micro-service-harness")
-	if a[0] == "extension" {
+	if a[0] == "extension" && !(len(a) == 2 && a[1] == "detect") {
 		return extension(dir, home, a[1:])
 	}
 	if a[0] == "hook" {
@@ -69,7 +69,7 @@ func run(a []string) error {
 				return nil
 			}
 		}
-		if project.Detect(e.Root) == "" {
+		if !project.Registered(dir, e.Root) {
 			return nil
 		}
 		db, err := memory.Open(dir)
@@ -77,35 +77,24 @@ func run(a []string) error {
 			return err
 		}
 		defer db.Close()
-		var identity project.Identity
+		identity, err := project.Lookup(db.DB, e.Root)
+		if errors.Is(err, project.ErrUnregistered) || os.IsNotExist(err) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
 		if userHook {
 			exe, er := os.Executable()
 			if er != nil {
 				return er
 			}
-			if n, _ := hooks.Configure(e.Root, exe, false, false); n == len(hooks.Names) {
-				if _, er = project.Resolve(db.DB, e.Root, false); er == nil {
-					return nil
-				}
+			if n, _ := hooks.Configure(identity.Path, exe, false, false); n == len(hooks.Names) {
+				return nil
 			}
-			identity, err = project.ExtensionIdentity(db.DB, e.Root, true)
-		} else {
-			identity, err = project.Resolve(db.DB, e.Root, false)
 		}
-		if err != nil {
-			return err
-		}
-		e.Dir = e.Root
+		e.Dir = identity.Path
 		e.Root = identity.Key
-		var enabled bool
-		if err = db.QueryRow("SELECT enabled FROM projects WHERE root=?", e.Root).Scan(&enabled); err != nil || !enabled {
-			return nil
-		}
-		if e.Kind == "UserPromptSubmit" || e.Kind == "SessionStart" {
-			if er := check.Refresh(db.DB, e.Root, e.Dir, false); er != nil {
-				fmt.Fprintln(os.Stderr, "harness: mapping discovery unavailable:", er)
-			}
-		}
 		if e.Kind == "SessionStart" || e.Kind == "UserPromptSubmit" || e.Kind == "Stop" {
 			if er := db.Guidance(e.Root, e.Dir); er != nil {
 				fmt.Fprintln(os.Stderr, "harness: guidance unavailable")
@@ -246,7 +235,7 @@ func run(a []string) error {
 		}
 		defer db.Close()
 		var enabled bool
-		if err = db.QueryRow("SELECT enabled FROM projects WHERE root=?", a[1]).Scan(&enabled); err != nil || !enabled {
+		if err = db.QueryRow("SELECT enabled FROM projects JOIN m12_paths ON project=root WHERE registered=1 AND root=?", a[1]).Scan(&enabled); err != nil || !enabled {
 			return err
 		}
 		var dir string
@@ -278,53 +267,46 @@ func run(a []string) error {
 	if err != nil {
 		return err
 	}
-	root, err := hooks.Root(cwd)
-	if err != nil {
-		return err
-	}
 	exe, err := os.Executable()
 	if err != nil {
 		return err
 	}
 	if a[0] == "init" && len(a) == 1 {
-		family, err := project.Template(root)
-		if err != nil {
-			return err
-		}
-		fmt.Printf("template=%s\n", family)
-		n, err := hooks.Configure(root, filepath.Clean(exe), false, false)
-		fmt.Printf("root=%s executable=%s installed=%d/%d events=%v\nPreview only. Run init --apply to merge .codex/hooks.json\n", root, exe, n, len(hooks.Names), hooks.Names)
-		return err
-	}
-	if a[0] == "policy" && len(a) == 2 && a[1] == "discover" {
-		if project.Detect(root) == "" {
-			return errors.New("unrelated project")
-		}
-		p, er := check.Discover(root)
-		if er != nil {
-			return er
-		}
-		return json.NewEncoder(os.Stdout).Encode(p)
+		fmt.Printf("Preview only. Register %s with harness register PATH.\n", cwd)
+		return nil
 	}
 	db, err := memory.Open(dir)
 	if err != nil {
 		return err
 	}
 	defer db.Close()
-	if a[0] == "init" && (len(a) != 2 || a[1] != "--apply") {
-		return errors.New(usage)
+	switch a[0] {
+	case "register", "unregister", "projects", "init", "uninstall":
+		return registration(db.DB, cwd, a)
 	}
-	dirPath := root
-	identity, err := project.Resolve(db.DB, dirPath, a[0] == "init")
-	external := false
-	if err != nil && a[0] != "init" && project.Detect(dirPath) != "" {
-		identity, err = project.ExtensionIdentity(db.DB, dirPath, false)
-		external = err == nil
+	identity, err := project.Lookup(db.DB, cwd)
+	if a[0] == "extension" {
+		if errors.Is(err, project.ErrUnregistered) {
+			fmt.Println("unregistered")
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		fmt.Printf("registered=%s root=%s template=%s\n", identity.Key, identity.Path, identity.Template)
+		return nil
 	}
 	if err != nil {
 		return err
 	}
-	root = identity.Key
+	root, dirPath := identity.Key, identity.Path
+	if a[0] == "policy" && len(a) == 2 && a[1] == "discover" {
+		p, er := check.Discover(dirPath)
+		if er != nil {
+			return er
+		}
+		return json.NewEncoder(os.Stdout).Encode(p)
+	}
 	switch a[0] {
 	case "health", "doctor", "weekly", "stats", "lifecycle":
 		if er := metrics.RefreshLocal(db.DB, root, dirPath, 3*time.Second); er != nil {
@@ -333,7 +315,7 @@ func run(a []string) error {
 	}
 	switch a[0] {
 	case "stack-worker":
-		if len(a) != 2 || paused(dir) || project.Detect(dirPath) == "" {
+		if len(a) != 2 || paused(dir) {
 			return errors.New("unavailable project")
 		}
 		stop, er := strconv.ParseInt(a[1], 10, 64)
@@ -342,9 +324,6 @@ func run(a []string) error {
 		}
 		return db.StackWorker(root, dirPath, stop)
 	case "runtime":
-		if project.Detect(dirPath) == "" {
-			return errors.New("unrelated project")
-		}
 		if err = db.Guidance(root, dirPath); err != nil {
 			return err
 		}
@@ -368,9 +347,6 @@ func run(a []string) error {
 		}
 		return db.Runtime(root, dirPath, a[1:])
 	case "guidance":
-		if project.Detect(dirPath) == "" {
-			return errors.New("unrelated project")
-		}
 		if len(a) == 2 && a[1] == "stats" {
 			return db.NormStats(root)
 		}
@@ -427,10 +403,7 @@ func run(a []string) error {
 			return json.NewEncoder(os.Stdout).Encode(l)
 		}
 		fmt.Print(l.String())
-		if project.Detect(dirPath) != "" {
-			return db.Discover(root, dirPath, "", false)
-		}
-		return nil
+		return db.Discover(root, dirPath, "", false)
 	case "audit":
 		if len(a) > 2 {
 			return errors.New(usage)
@@ -454,9 +427,7 @@ func run(a []string) error {
 		}
 		if err = weekly(db.DB, root, a[1:]); err == nil && len(a) == 2 && a[1] == "--current" {
 			fmt.Print(l.String())
-			if project.Detect(dirPath) != "" {
-				return db.Discover(root, dirPath, "", false)
-			}
+			return db.Discover(root, dirPath, "", false)
 		}
 		return err
 	case "stats":
@@ -490,25 +461,9 @@ func run(a []string) error {
 			return errors.New(usage)
 		}
 		return check.VerifyAt(db.DB, root, dirPath, a[1])
-	case "init", "uninstall":
-		remove := a[0] == "uninstall"
-		if !remove && (len(a) != 2 || a[1] != "--apply") || remove && len(a) != 1 {
-			return errors.New(usage)
-		}
-		if _, err = hooks.Configure(dirPath, filepath.Clean(exe), remove, true); err != nil {
-			return err
-		}
-		_, err = db.Exec("INSERT INTO projects VALUES(?,?) ON CONFLICT(root) DO UPDATE SET enabled=excluded.enabled", root, !remove)
-		if err == nil && !remove {
-			fmt.Println("Review the six handlers with /hooks in Codex.")
-		}
-		return err
 	case "doctor":
 		fmt.Printf("identity=%s template=%s\n", root, identity.Template)
-		n, err := hooks.Configure(dirPath, filepath.Clean(exe), false, false)
-		if external {
-			n, err = hooks.ConfigureUser(codexDir(home), exe, false, false)
-		}
+		n, err := hooks.ConfigureUser(codexDir(home), exe, false, false)
 		if err != nil {
 			return err
 		}
@@ -558,9 +513,6 @@ func run(a []string) error {
 					return err
 				}
 				if doc {
-					if project.Detect(dirPath) == "" {
-						return errors.New("unrelated project")
-					}
 					if err = db.Guidance(root, dirPath); err != nil {
 						return err
 					}

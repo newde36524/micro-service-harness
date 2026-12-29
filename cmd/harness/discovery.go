@@ -52,7 +52,7 @@ func runDiscovery(db *memory.Store, root, dir string) error {
 		return err
 	}
 	var err error
-	if project.Detect(dir) == "" {
+	if binding, er := project.Lookup(db.DB, dir); er != nil || binding.Key != root || binding.Path != dir {
 		err = errors.New("automatic scan unavailable")
 	} else {
 		err = db.AutoTests(root, dir, "run")

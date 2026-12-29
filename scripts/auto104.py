@@ -18,6 +18,7 @@ with tempfile.TemporaryDirectory() as tmp:
     tag="auto104_"+secrets.token_hex(4)
     def cli(*args,data=None):
         return subprocess.check_output([exe,*args],cwd=repo,env=env,input=json.dumps(data),text=True)
+    cli("register",str(repo))
     cli("hook","--family",data=dict(cwd=str(repo),session_id=tag,turn_id=tag,hook_event_name="SessionStart"))
     app=repo/"trial104"
     app.mkdir()

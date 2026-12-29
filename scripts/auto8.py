@@ -7,6 +7,7 @@ with tempfile.TemporaryDirectory() as tmp:
     repo=home/"derived"
     env=dict(os.environ,HOME=str(home),CODEX_HOME=os.environ.get("CODEX_HOME",str(Path.home()/".codex")))
     subprocess.check_call(["git","clone","--no-hardlinks","-q",".",repo])
+    subprocess.check_call([exe,"register",str(repo)],cwd=repo,env=env)
     for f in [repo/"go.mod",*(repo/"apps").glob("*/*.go")]:
         f.write_bytes(f.read_bytes().replace(b"micro-service-template",b"example.org/custom"))
     with (repo/"AGENTS.md").open("a") as f:
@@ -32,6 +33,8 @@ with tempfile.TemporaryDirectory() as tmp:
     rid,active=probe()
     assert not active
     subprocess.check_call([exe,"memory","approve",rid],cwd=repo,env=env)
+    old=repo
     repo=repo.rename(home/"moved")
+    subprocess.check_call([exe,"projects","move",old,repo],cwd=repo,env=env)
     assert probe()==(rid,1)
     print("PASS user hooks, review, move, cross-session recall")

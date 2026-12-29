@@ -45,16 +45,40 @@ Codex 桌面端或 CLI
                  SQLite                 项目身份、经验、执行证据、周报
 ```
 
-- **项目识别**使用模板 Git 历史或应用入口指纹，允许改名和更换 Go 模块路径。历史被截断且入口改动较大时可能无法识别。用户级 Hook 对无关仓库在写入 SQLite 前退出。
-- **经验作用域**分为项目、模板和全局。同卷移动并保留 `.git` 通常沿用原身份。新克隆通常获得新身份，可复用本机的模板和全局经验，项目私有经验与执行授权分别管理。
+- **项目注册**只按本机登记的真实路径匹配。无需 Git 历史、仓库地址、入口指纹或项目标记文件。未注册的模板和副本也会被忽略。
+- **经验作用域**分为项目、模板和全局。每个新注册路径独立保存项目经验，可共享本机已启用的模板和全局经验。注册表示你选择将这个工程接入模板家族，请只注册可信目录。任何 Go 工程都能注册，系统无法鉴定派生关系。无关工程注册后也会共享模板经验，可能收到不适用的建议。契约发现与自动验证效果取决于项目结构。
 - **工程规范**来自根目录 `AGENTS.md` 和受支持的开发文档。Harness 跟踪来源变化。需要提炼预置规则之外的规范时，可在新会话中说“请提炼项目工程规范”。
 - **并发与中断**按会话、轮次和工具调用编号追踪。两个会话同时修改同一映射文件时，归属不明的变化会标记为未知，其他可确认的文件仍可检查。Harness 不会锁住编辑器或阻止文件写入。
 
 ## 首次安装与部署
 
-**只需安装一次。** 在 Harness 仓库完成安装和授权即可，无需提前下载 `micro-service-template`。以后用 Codex 打开模板或可识别的派生项目时，扩展会自动生效。
+**扩展只安装一次，每个工程注册一次。** 直接复制代码、解压 ZIP、改名或重新初始化 Git 都可以使用。安装与注册不会向目标工程写入配置、标记或数据库。业务开发和测试仍可能按你的授权修改文件。
 
-准备 Git、与 [go.mod](go.mod) 匹配的 Go 工具链和支持 Hooks 的 Codex CLI。即使日常使用桌面端，首次安装时也需要在 CLI 中确认信任。
+> M12 改为显式注册。旧版 v1.0.0 不支持 `register`。升级后，请在原项目路径执行一次注册，唯一匹配的历史身份、经验和手动策略会沿用。从 v1.1.0 起支持路径注册。已有安装应在原 Hook 路径更新程序，避免配置两份。
+
+准备与 [go.mod](go.mod) 匹配的 Go 工具链和支持 Hooks 的 Codex CLI。即使日常使用桌面端，首次安装时也需要在 CLI 中确认信任。
+
+### 可选：让 Codex 安装
+
+macOS 和 Linux 用户可以使用 [安装 Skill](skills/install-micro-service-harness/SKILL.md)。需要 Python 3、Go 和 Codex CLI。可从 [v1.1.0 发布页](https://github.com/newde36524/micro-service-harness/releases/tag/v1.1.0) 下载 `install-micro-service-harness.zip`，解压到 Codex 个人技能目录，保留技能文件夹。也可在本仓库根目录执行以下命令。
+
+```sh
+skills_dir="${CODEX_HOME:-$HOME/.codex}/skills"
+mkdir -p "$skills_dir"
+if [ ! -e "$skills_dir/install-micro-service-harness" ]; then
+  cp -R skills/install-micro-service-harness "$skills_dir/"
+fi
+```
+
+重新打开 Codex，在目标项目或其子目录输入：
+
+```text
+$install-micro-service-harness
+```
+
+Skill 从会话的实际工作目录向上查找最近的 `go.mod` 或 `go.work`，安装或复用扩展，自动注册该工程并回读结果。已有安装也会执行注册。没有工程标记时只安装扩展，不猜测当前目录。不会自行升级、恢复已暂停的项目或代替用户信任 Hooks。已有旧版 Skill 时请先更新个人技能目录中的对应文件。
+
+首次安装后执行第 2 步。看到 `registered=project:…` 后无需重复执行第 3 步。使用命令行安装则从第 1 步开始。
 
 ### 1. 用 Go 安装
 
@@ -66,7 +90,7 @@ harness extension install
 harness extension status
 ```
 
-如果远端尚未发布包含 M11 的版本，或需要验证本地改动，请在这份源码根目录改用 `go install ./cmd/harness`，然后执行相同的两条扩展命令。
+用 `harness projects` 检查当前程序是否支持注册。若提示未知命令，请按本节开头的升级说明处理。
 
 看到 `user_hooks=6/6 paused=false` 表示六个 Hook 已配置且扩展未暂停。安装会更新 `$CODEX_HOME/hooks.json`，默认路径为 `~/.codex/hooks.json`。配置引用二进制文件的绝对路径。若曾从源码目录安装，请先用旧路径运行 `extension uninstall`，再从新路径安装并核对信任。
 
@@ -74,25 +98,35 @@ harness extension status
 
 在当前终端运行 `codex`，进入 CLI 后输入 `/hooks`。逐项核对六条指向 `command -v harness` 所显示路径的 `hook --family` 命令，确认可信后启用。退出 CLI，之后在目标项目中开启新会话即可。无需为每个派生项目重复安装。
 
-### 可选：验证项目识别与会话采集
+### 3. 注册目标项目
 
-已有目标项目时，可以手动检查识别结果。将 `/path/to/your-project` 换成模板或派生项目的实际路径。
+在目标项目根目录或其 Go 子目录运行：
 
 ```sh
-cd /path/to/your-project
+harness register
 harness extension detect
+harness projects
+harness policy status
 ```
 
-输出包含 `go-zero-microservice@1` 表示识别成功。若输出 `unrelated`，请核对当前 Git 仓库和[模板识别条件](docs/m8.md)。
+也可从任意位置执行 `harness register /path/to/order-service`。显式路径就是注册边界。使用绝对路径或相对路径均可，符号链接会解析成实际目录。不要注册包含多个无关项目的上级目录。
 
-要进一步验证 Hook 是否触发，在 Codex 桌面端或 CLI 中打开目标项目的**新会话**，通过输入框发送“请执行一次 git status --short，概括工作区状态”。完成后回到刚才的终端运行以下命令。
+| 场景 | 命令 |
+| --- | --- |
+| 查看已注册项目和启用状态 | `harness projects` |
+| 暂停单个项目 | `harness projects disable PATH` |
+| 恢复单个项目 | `harness projects enable PATH` |
+| 已在文件系统改名或移动，迁移原身份 | `harness projects move OLD NEW` |
+| 取消注册，保留历史 | `harness unregister PATH` |
+| 取消当前项目注册 | `harness unregister` |
 
-```sh
-harness doctor
-harness check
-```
+将 `PATH`、`OLD`、`NEW` 替换为实际根目录。先移动目录，再更新绑定，避免先在新路径注册。复制成新项目时使用 `register`。原路径被其他项目复用前请先注销。已注销的同一路径重新注册时会恢复旧身份。
 
-核对 `user_trust=6/6`、项目身份及事件数量是否增长。`trust` 表示旧版项目级接入。只有安装状态正常还不能证明当前会话触发了 Hook。连接器委派可能缺少用户输入事件，此时仅追踪可观察到的操作。详见[故障排查](docs/m105.md)。
+### 可选：验证会话采集
+
+`harness extension detect` 应显示项目编号和实际根目录。`unregistered` 表示当前目录未生效，请检查注册路径和启用状态。新开的独立 Go 模块需单独注册。单纯新增或删除 Git 记录不会改变身份。
+
+在目标工程的 Codex 新会话里通过输入框发送“请输出当前工作目录，不修改文件”。完成后运行 `harness doctor` 和 `harness check`，核对 `user_trust=6/6`、项目编号以及事件增量。详见[注册与迁移](docs/m12.md)和[故障排查](docs/m105.md)。
 
 ## 日常使用
 
@@ -117,7 +151,7 @@ harness check
 
 ### 默认自动发现
 
-无需准备 JSON 文件。识别到模板或派生项目后，Harness 会在会话启动和新任务开始时扫描当前 Go 模块，根据生成文件头、goctl 目录结构、Proto 导入和 Go 包反向依赖识别受影响的包。扫描在本地完成，不调用模型、运行生成器或自动执行项目测试。
+无需准备 JSON 文件。注册 Go 模块后，Harness 会在会话启动和新任务开始时扫描当前 Go 模块，根据生成文件头、goctl 目录结构、Proto 导入和 Go 包反向依赖识别受影响的包。扫描在本地完成，不调用模型、运行生成器或自动执行项目测试。
 
 ```sh
 harness policy discover   # 只读预览推断结果，可在首次会话前使用
@@ -156,14 +190,14 @@ harness policy status     # 查看当前生效的策略和严格模式状态
 ## 数据与权限
 
 - 本地数据库位于 `~/.micro-service-harness/state.db`。执行证据、纠正摘要和项目路径可能包含私有信息。公开问题报告前请脱敏，不要上传本机数据库、原始会话或凭据。
-- 语义提炼和自动修复可使用当前 Codex 会话，会消耗 Codex 额度。运行测试会执行仓库代码。模板指纹只用于判断适用范围，请仅对可信仓库启用自动执行。
+- 语义提炼和自动修复可使用当前 Codex 会话，会消耗 Codex 额度。运行测试会执行仓库代码。注册表示你确认该项目适合使用模板经验。请仅对可信项目启用自动执行。
 - `harness extension off` 暂停本机接入，`harness extension on` 恢复。迁移二进制前先执行 `harness extension uninstall` 移除用户级命令。卸载保留数据库和旧版项目级配置，完成后重开会话。
 
 ## 技术文档
 
 | 主题 | 阅读入口 |
 | --- | --- |
-| 安装、身份与继承 | [用户级扩展](docs/m8.md) · [模板继承](docs/m41.md) · [自检策略](docs/m52.md#自检与补验) |
+| 安装、身份与继承 | [路径注册与模板继承](docs/m12.md) · [用户级扩展](docs/m8.md) · [自检策略](docs/m52.md#自检与补验) |
 | 学习与召回 | [语义提炼](docs/m61.md) · [动态召回](docs/m7.md) · [同义表达与冲突](docs/m82.md) |
 | 评估与维护 | [指标口径](docs/m5.md) · [采集可信度](docs/m66.md) · [经验生命周期](docs/m67.md) |
 | Go 代码与业务测试 | [遵循度检查](docs/m83.md) · [自动补测](docs/m88.md) · [go-zero、gRPC 和 Asynq](docs/m9.md) |
@@ -172,6 +206,7 @@ harness policy status     # 查看当前生效的策略和严格模式状态
 <details>
 <summary>按版本查阅全部专题文档</summary>
 
+- [M12 路径注册和无 Git 项目](docs/m12.md)
 - [M11 安装和自动发现](docs/m11.md)
 - [M3 桌面验收记录](docs/m3-acceptance.md)
 - [M4 · 从纠正到项目经验](docs/m4.md)
