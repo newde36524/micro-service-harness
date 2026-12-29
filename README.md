@@ -60,7 +60,11 @@ Codex 桌面端或 CLI
 
 ### 可选：让 Codex 安装
 
-macOS 和 Linux 用户需先安装 Python 3、Go 和 Codex CLI。v1.3.0 提供两种 Skill 安装包，任选其一。
+macOS 和 Linux 用户需先安装 Python 3、Go 和 Codex CLI。
+
+推荐使用 [main 分支 Skill 源码包](https://raw.githubusercontent.com/newde36524/micro-service-harness/main/dist/install-micro-service-harness.zip)，首次安装编译随附源码。新版轻量脚本（不含 assets/source）从 GitHub 正式发布页解析最新版本，指定该版本安装并核对产物。无法确定版本、代理缺少指定版本或校验失败时停止，不降级。
+
+以下是已发布的 v1.3.0 附件，保留发布时的安装逻辑。
 
 - [v1.3.0 轻量安装包](https://github.com/newde36524/micro-service-harness/releases/download/v1.3.0/install-micro-service-harness.zip) 首次安装通过 `go install` 获取 `@latest`，会跟随最新发布版。若代理仍返回 v1.0.x 或 v1.1.x，脚本会回退到 v1.2.0。
 - [v1.3.0 随附源码包](https://github.com/newde36524/micro-service-harness/releases/download/v1.3.0/install-micro-service-harness-source-v1.3.0.zip) 首次安装固定编译 v1.3.0，仍需下载或缓存 Go 依赖。需要指定版本时请选择此包。
@@ -75,7 +79,7 @@ $install-micro-service-harness
 
 Skill 从会话的实际工作目录向上查找最近的工程清单，例如 `go.mod`、`package.json` 或 `pyproject.toml`，安装或复用扩展，自动注册该工程并回读结果。
 
-两种安装包都会在检测到已有安装时通过 Git 查询 GitHub main 分支。该分支可能领先正式版。提交一致直接复用。提交不同或本地构建缺少提交号时，Codex 会询问是否升级。选择保留仍会继续注册。离线或缺少 Git 时跳过检查。升级会核对已确认的提交，编译验证后原路径替换 Harness，保留 Hook 配置。独立定时任务副本及 Skill 自身不随之更新。没有工程标记时只安装扩展，不猜测当前目录。不会自行升级、恢复已暂停的项目或代替用户信任 Hooks。
+两种安装包都会在检测到已有安装时通过 Git 查询 GitHub main 分支。该分支可能领先正式版。新版脚本在提交不同时比较 go.mod、go.sum 和 cmd、internal 下的非测试 Go 源码及 .gotmpl 模板。仅文档、测试或 Skill 变化不会提示升级。构建输入不同或本机缺少可比对的版本信息时，Codex 会询问是否升级。旧版 v1.3.0 附件仅比较提交号。选择保留仍会继续注册。离线或缺少 Git 时跳过检查。升级会核对已确认的提交，编译验证后原路径替换 Harness，保留 Hook 配置。独立定时任务副本及 Skill 自身不随之更新。没有工程标记时只安装扩展，不猜测当前目录。不会自行升级、恢复已暂停的项目或代替用户信任 Hooks。
 
 首次安装后执行第 2 步。看到 `registered=project:…` 后无需重复执行第 3 步。使用命令行安装则从第 1 步开始。
 

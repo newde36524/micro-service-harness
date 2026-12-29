@@ -1,5 +1,7 @@
 """Install once, without changing an existing Hook path or Codex trust."""
 import argparse
+import hashlib
+import urllib.request
 import re
 import json
 import os
@@ -98,6 +100,70 @@ def register(binary, root):
 REMOTE = "https://" + MODULE + ".git"
 
 
+def latest_release():
+    # Resolve the release independently of Go proxy caches.
+    url = "https://" + MODULE + "/releases/"
+    request = urllib.request.Request(url + "latest", method="HEAD")
+    with urllib.request.urlopen(request, timeout=15) as response:
+        resolved = response.geturl()
+    if not resolved.startswith(url + "tag/"):
+        sys.exit("无法确认 GitHub 正式版，未安装。")
+    tag = resolved[len(url + "tag/"):]
+    match = re.fullmatch(r"v1\.([0-9]+)\.([0-9]+)", tag)
+    if not match or int(match.group(1)) < 3:
+        sys.exit("无法确认兼容的最新正式版，未安装。")
+    return tag
+
+
+def install_release(tmp, env):
+    tag = latest_release()
+    print("安装 GitHub 最新正式版", tag, flush=True)
+    subprocess.run(["go", "install", PACKAGE + "@" + tag], cwd=tmp,
+                   env=dict(env, GOBIN=tmp), check=True, timeout=600)
+    if version(Path(tmp) / "harness") != tag:
+        sys.exit("安装版本与 GitHub 正式版不一致，未配置 Hooks。")
+    return tag
+
+
+def fingerprint(entries):
+    # Git blob IDs for the same build inputs shipped by package_skill.py.
+    files = sorted((name, oid) for name, oid in entries
+                   if name in ("go.mod", "go.sum") or
+                   (name.startswith(("cmd/", "internal/")) and
+                    name.endswith((".go", ".gotmpl")) and not name.endswith("_test.go")))
+    if not files or not any(name == "go.mod" for name, _ in files):
+        raise ValueError("缺少构建输入")
+    return hashlib.sha256(json.dumps(files).encode()).hexdigest()
+
+
+def bundled_fingerprint(source):
+    def blob(data):
+        return hashlib.sha1(b"blob %d\0" % len(data) + data).hexdigest()
+    return fingerprint((p.relative_to(source).as_posix(), blob(p.read_bytes()))
+                       for p in source.rglob("*") if p.is_file())
+
+
+def build_changed(binary, current, head):
+    marker = re.search(r"main.harnessSource=([0-9a-f]{64})", run("go", "version", "-m", str(binary)))
+    if not current and not marker:
+        return None
+    with tempfile.TemporaryDirectory() as tmp:
+        def git(*args):
+            return subprocess.check_output(["git", *args], cwd=tmp, timeout=30,
+                                           env=dict(os.environ, GIT_TERMINAL_PROMPT="0"),
+                                           text=True, stderr=subprocess.DEVNULL)
+
+        def tree(commit):
+            rows = git("ls-tree", "-r", commit, "--", "cmd", "internal", "go.mod", "go.sum")
+            return fingerprint((path, meta.split()[2]) for meta, path in
+                               (line.split("\t", 1) for line in rows.splitlines()))
+
+        git("init", "-q")
+        git("fetch", "-q", "--depth=1", "--no-tags", "--filter=blob:none",
+            REMOTE, head, *([current] if current else []))
+        return tree(head) != (tree(current) if current else marker.group(1))
+
+
 def remote_revision(local):
     # Work outside the target project, including when it has its own Git config.
     with tempfile.TemporaryDirectory() as tmp:
@@ -137,6 +203,16 @@ def choose(binary, args, config, paused):
     current = revision(binary) or tag
     if current == head or (not current and re.search(r"-[0-9]{14}-" + head[:12] + "$", local)):
         print("已是 GitHub main", head)
+        return
+    try:
+        changed = build_changed(binary, current, head)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        if args.upgrade:
+            sys.exit("无法比较构建输入，未升级。")
+        print("无法比较构建输入，跳过升级检查。")
+        return
+    if changed is False:
+        print("Harness 构建输入一致，无需升级。")
         return
     print("本机", binary, local, current or "提交未知", "GitHub main", head)
     if not args.upgrade:
@@ -221,22 +297,14 @@ def main():
             source = Path(__file__).resolve().parents[1] / "assets" / "source"
             if source.is_dir():
                 print("从 Skill 随附的 Harness 源码编译，使用 go.sum 校验依赖。", flush=True)
-                command = ["go", "install", "-mod=readonly", "-buildvcs=false", "./cmd/harness"]
-                cwd = source
-            else:
-                command = ["go", "install", PACKAGE + "@latest"]
-                cwd = tmp
-            subprocess.run(command, cwd=cwd,
-                           env=dict(env, GOBIN=tmp), check=True, timeout=600)
-            built = Path(tmp) / "harness"
-            release = version(built)
-            if not source.is_dir() and release.startswith(("v1.0.", "v1.1.")):
-                print("代理仍返回旧版本，重试 v1.2.0。", flush=True)
-                subprocess.run(["go", "install", PACKAGE + "@v1.2.0"], cwd=tmp,
+                stamp = "-X main.harnessSource=" + bundled_fingerprint(source)
+                subprocess.run(["go", "install", "-mod=readonly", "-buildvcs=false",
+                                "-ldflags", stamp, "./cmd/harness"], cwd=source,
                                env=dict(env, GOBIN=tmp), check=True, timeout=600)
-                release = version(built)
-                if release != "v1.2.0":
-                    sys.exit("安装版本核验失败，未配置 Hooks。")
+                release = version(Path(tmp) / "harness")
+            else:
+                release = install_release(tmp, env)
+            built = Path(tmp) / "harness"
             supports_registration(built)
             os.link(built, binary)
     if configured(config) or paused.exists():
